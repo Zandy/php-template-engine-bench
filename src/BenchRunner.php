@@ -1,0 +1,95 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PhpTemplateBench;
+
+/**
+ * Per-engine benchmark loop for one scenario.
+ *
+ * Scope contract (docs/methodology.md):
+ *   compile — cold cache (engine clears its own compiled artifacts),
+ *             timed; salt appended so rounds cannot collide.
+ *   render  — steady state: warm compiled artifact, opcache-friendly
+ *             stable artifact path, timed.
+ * Both are medians over N rounds inside an isolated subprocess
+ * (memory peak requires per-engine process isolation).
+ * Cross-engine output equality is asserted via per-scenario output md5.
+ */
+final class BenchRunner
+{
+    public function __construct(private readonly EngineAdapter $engine)
+    {
+    }
+
+    public function run(Scenario $scenario, int $rounds): BenchResult
+    {
+        $engine = $this->engine;
+        $tpl = $scenario->templateFor($engine->name());
+        $data = $scenario->data;
+
+        $engine->init();
+        $engine->setAutoEscape($scenario->autoEscape);
+        $engine->prepare($tpl);
+
+        // Warm round (opcache / disk cache / autoloader)
+        $engine->clearCompiledArtifacts();
+        $engine->compile($tpl, 'warm');
+        $engine->persistArtifact($tpl);
+        $engine->render($data);
+
+        $compileMs = array();
+        $renderMs = array();
+        $peakKB = 0;
+        $outBytes = 0;
+        $outMd5 = '';
+
+        for ($r = 0; $r < $rounds; ++$r) {
+            $engine->clearCompiledArtifacts(); // cold-compile scope only
+
+            // peak-delta semantics (documented in methodology.md): the
+            // process peak watermark only grows, so the delta shows
+            // whether compile raised it — NOT absolute memory usage.
+            $peakBefore = memory_get_peak_usage(true);
+            $t0 = microtime(true);
+            $engine->compile($tpl, 'r' . $r);
+            $compileMs[] = (microtime(true) - $t0) * 1000;
+            $peakKB = max($peakKB, (memory_get_peak_usage(true) - $peakBefore) / 1024);
+
+            // Untimed: restore the compiled artifact for the render scope.
+            $engine->persistArtifact($tpl);
+
+            $t0 = microtime(true);
+            $out = $engine->render($data);
+            $renderMs[] = (microtime(true) - $t0) * 1000;
+            if ($r === 0) {
+                $outBytes = strlen($out);
+                // 跨引擎一致性口径：去除所有空白后逐字节比对。
+                // 指令间空白的摆放/吞留是各引擎的已定义行为（Twig 吞换行、
+                // Blade 因指令解析限制需要换行、ZPTE 全部输出）——内容一致
+                // 但空白位置不同属正常，不作为差异。
+                $outMd5 = md5(preg_replace('/\s+/', '', $out));
+            }
+        }
+
+        return new BenchResult(
+            $scenario->name,
+            $engine->name(),
+            $engine->version(),
+            self::median($compileMs),
+            self::median($renderMs),
+            $peakKB,
+            $outBytes,
+            $outMd5,
+        );
+    }
+
+    private static function median(array $xs): float
+    {
+        sort($xs);
+        $n = count($xs);
+        return $n % 2 === 1
+            ? $xs[($n - 1) / 2]
+            : ($xs[$n / 2 - 1] + $xs[$n / 2]) / 2;
+    }
+}

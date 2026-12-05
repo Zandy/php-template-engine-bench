@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PhpTemplateBench\Engines;
+
+use Composer\InstalledVersions;
+use PhpTemplateBench\EngineAdapter;
+use Smarty\Smarty;
+
+/**
+ * Smarty adapter (smarty/smarty ^5.0).
+ *
+ * Scope note (documented honestly — Smarty 5 privatised its compile
+ * API, so an isolated compile is not possible): the compile scope here
+ * measures compile + first render together (fetch on a fresh template
+ * name with compile_check=false). Renders measure warm fetches of the
+ * artifact rebuilt by this round's compile step.
+ */
+final class SmartyEngine implements EngineAdapter
+{
+    private string $cacheDir = '';
+    private string $viewsDir = '';
+    private string $lastName = 'bench_latest.tpl';
+    private Smarty $smarty;
+
+    public function name(): string
+    {
+        return 'Smarty';
+    }
+
+    public function version(): string
+    {
+        return InstalledVersions::getPrettyVersion('smarty/smarty') ?? '';
+    }
+
+    public function available(): bool
+    {
+        return class_exists(Smarty::class);
+    }
+
+    public function init(): void
+    {
+        $pid = getmypid();
+        $this->cacheDir = sys_get_temp_dir() . "/ptb_smarty_cache_{$pid}/";
+        $this->viewsDir = sys_get_temp_dir() . "/ptb_smarty_views_{$pid}/";
+        @mkdir($this->cacheDir, 0777, true);
+        @mkdir($this->viewsDir, 0777, true);
+        $this->smarty = new Smarty();
+        $this->smarty->setCompileDir($this->cacheDir);
+        $this->smarty->setCacheDir($this->cacheDir);
+        $this->smarty->setTemplateDir($this->viewsDir);
+        $this->smarty->compile_check = false; // production mode
+        $this->smarty->caching = false;
+        $this->smarty->escape_html = true;    // 与 Twig/ZPTE 转义口径对齐
+    }
+
+    public function prepare(string $tpl): void
+    {
+        // Warm render: write the steady-state template and fetch once.
+        file_put_contents($this->viewsDir . 'bench_latest.tpl', $tpl);
+        $this->smarty->assign('a', true);
+        $this->smarty->assign('items', array('x'));
+        $this->smarty->fetch('bench_latest.tpl');
+    }
+
+    public function compile(string $tpl, string $salt): void
+    {
+        // Fresh file name per round: compile artifacts cannot collide,
+        // and PHP's own file-stat cache cannot produce false hits after
+        // the runner wipes the compile directory. Render rounds fetch
+        // the same name — the artifact rebuilt here makes those rounds
+        // true cache-hit executions.
+        $name = 'bench_' . $salt . '.tpl';
+        file_put_contents($this->viewsDir . $name, $tpl . '{* ' . $salt . ' *}');
+        $this->smarty->fetch($name);
+        $this->lastName = $name;
+    }
+
+    public function render(array $data): string
+    {
+        // compile_check=false → warm fetch uses the compiled artifact
+        // rebuilt by this round's compile step; the source file is not
+        // even stat'ed (production mode).
+        foreach ($data as $k => $v) {
+            $this->smarty->assign($k, $v);
+        }
+        return $this->smarty->fetch($this->lastName);
+    }
+
+    public function translateSynthetic(string $zpteTemplate): string
+    {
+        $s = str_replace('<!--{if $a}-->', '{if $a}', $zpteTemplate);
+        $s = str_replace('<!--{/if}-->', '{/if}', $s);
+        $s = str_replace('<!--{foreach $items as $it}-->', '{foreach $items as $it}', $s);
+        $s = str_replace('<!--{/foreach}-->', '{/foreach}', $s);
+        return str_replace('{$it}', '{$it}', $s);
+    }
+
+    public function persistArtifact(string $translated): void
+    {
+        // compile() persisted the compiled artifact via fetch — no-op.
+    }
+
+    public function clearCompiledArtifacts(): void
+    {
+        $this->nukeTree($this->cacheDir);
+        @mkdir($this->cacheDir, 0777, true);
+    }
+
+    public function setAutoEscape(bool $on): void
+    {
+        $this->smarty->escape_html = $on;
+    }
+
+    private function nukeTree(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $f) {
+            $f->isDir() ? rmdir($f->getPathname()) : @unlink($f->getPathname());
+        }
+        if (is_dir($dir)) {
+            @rmdir($dir);
+        }
+    }
+}

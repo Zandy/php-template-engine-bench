@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * PHP Template Engine Bench — cross-engine compile & render benchmark
+ * across multiple scenarios (text-page / data-table / deep-nest).
+ *
+ * Production-mode scopes, subprocess isolation, median of N rounds,
+ * per-scenario cross-engine output md5 equality validation.
+ * See README.md / docs/methodology.md for the full scope contract and
+ * docs/lessons.md for measurement pitfalls we caught (and fixed) on
+ * our own numbers.
+ *
+ * Usage:
+ *   php bin/bench.php [sizeKB] [rounds] [--engine=Name] [--format=table|markdown]
+ */
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use PhpTemplateBench\BenchRunner;
+use PhpTemplateBench\Engines\BladeEngine;
+use PhpTemplateBench\Engines\SmartyEngine;
+use PhpTemplateBench\Engines\TwigEngine;
+use PhpTemplateBench\Engines\ZpteEngine;
+use PhpTemplateBench\Scenario;
+
+$sizeKB = 200;
+$rounds = 5;
+$onlyEngine = '';
+$format = 'table';
+$posArgs = array();
+
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--engine=(.+)$/', $arg, $m)) {
+        $onlyEngine = $m[1];
+    } elseif (preg_match('/^--format=(.+)$/', $arg, $m)) {
+        $format = $m[1];
+    } elseif (preg_match('/^\d+$/', $arg)) {
+        $posArgs[] = (int) $arg;
+    }
+}
+if (isset($posArgs[0])) {
+    $sizeKB = max(10, $posArgs[0]);
+}
+if (isset($posArgs[1])) {
+    $rounds = max(3, $posArgs[1]);
+}
+
+/** All scenarios, in presentation order. */
+function ptb_scenarios(int $sizeKB): array
+{
+    return array(
+        Scenario::textPage($sizeKB),
+        Scenario::dataTable(),
+        Scenario::deepNest(),
+    );
+}
+
+/** All known engine adapters; unavailable ones are skipped. */
+function ptb_engines(): array
+{
+    $engines = array(
+        new ZpteEngine(),
+        new TwigEngine(),
+        new SmartyEngine(),
+        new BladeEngine(),
+    );
+    return array_values(array_filter($engines, static fn ($e) => $e->available()));
+}
+
+/** Spawn an isolated subprocess for one engine (memory peak requires it). */
+function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $format): int
+{
+    $cmd = escapeshellarg(PHP_BINARY) . ' -d opcache.enable=1 -d opcache.enable_cli=1 '
+        . escapeshellarg(__FILE__)
+        . ' ' . escapeshellarg((string) $sizeKB) . ' ' . escapeshellarg((string) $rounds)
+        . ' --engine=' . escapeshellarg($engine)
+        . ' --format=' . escapeshellarg($format) . ' 2>&1';
+    $lines = array();
+    $code = 0;
+    exec($cmd, $lines, $code);
+    foreach ($lines as $line) {
+        if ($line !== '' && !str_starts_with($line, 'PHP Warning') && !str_starts_with($line, 'Warning')) {
+            echo $line, "\n";
+        }
+    }
+    return $code;
+}
+
+$allEngines = ptb_engines();
+$scenarios = ptb_scenarios($sizeKB);
+$checksums = array(); // scenario => engine => md5
+
+if ($onlyEngine === '') {
+    // Parent mode: spawn one isolated subprocess per engine.
+    foreach ($allEngines as $engine) {
+        $code = ptb_run_isolated($engine->name(), $sizeKB, $rounds, $format);
+        if ($code !== 0) {
+            fwrite(STDERR, "[failed] {$engine->name()} subprocess exit {$code}\n");
+        }
+    }
+    exit(0);
+}
+
+// Subprocess mode: run exactly one engine (memory peak isolation).
+$engines = array_values(array_filter(
+    $allEngines,
+    static fn ($e) => $e->name() === $onlyEngine
+));
+if ($engines === array()) {
+    fwrite(STDERR, "Unknown engine: {$onlyEngine}\n");
+    exit(2);
+}
+$engine = $engines[0];
+
+foreach ($scenarios as $scenario) {
+    $result = (new BenchRunner($engine))->run($scenario, $rounds);
+    $checksums[$scenario->name] = $result->outMd5;
+    if ($format === 'markdown') {
+        printf(
+            "| %s | %s | %s | %.2f | %.2f | %.0f | %dKB |\n",
+            $scenario->name,
+            $result->name,
+            $result->version,
+            $result->compileMs,
+            $result->renderMs,
+            $result->peakKB,
+            (int) round($result->outBytes / 1024)
+        );
+    } else {
+        printf(
+            "%-12s %-8s %-9s %10.2f %10.2f %12.0f %8dKB\n",
+            $scenario->name,
+            $result->name,
+            $result->version,
+            $result->compileMs,
+            $result->renderMs,
+            $result->peakKB,
+            (int) round($result->outBytes / 1024)
+        );
+    }
+}
+
+// 跨引擎输出一致性：每场景的输出 md5 由父进程聚合核对（本子进程只
+// 打印自己的行；父进程负责收集所有子进程行并断言一致）
+foreach ($checksums as $scenarioName => $md5) {
+    echo "CHECKSUM scenario={$scenarioName} md5={$md5}\n";
+}

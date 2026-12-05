@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PhpTemplateBench\Engines;
+
+use Composer\InstalledVersions;
+use PhpTemplateBench\EngineAdapter;
+use Zandy_Template;
+
+/**
+ * ZPTE (Zandy PHP Template Engine) adapter.
+ *
+ * Compile scope = Zandy_Template::parse() — structural validation fused
+ * with codegen, pure in-memory (no lint subprocess, no render). Aligned
+ * with Twig's load() / Blade's compile().
+ *
+ * Render scope = Zandy_Template::outString() — the full production entry:
+ * path guards, freshness validation, compiled-artifact include.
+ */
+final class ZpteEngine implements EngineAdapter
+{
+    private string $cacheDir = '';
+    private string $tplDir = '';
+
+    public function name(): string
+    {
+        return 'ZPTE';
+    }
+
+    public function version(): string
+    {
+        return InstalledVersions::getPrettyVersion('zandy/php-template-engine') ?? '';
+    }
+
+    public function available(): bool
+    {
+        return class_exists(Zandy_Template::class);
+    }
+
+    public function init(): void
+    {
+        $pid = getmypid();
+        $this->cacheDir = sys_get_temp_dir() . "/ptb_zpte_cache_{$pid}/";
+        $this->tplDir = sys_get_temp_dir() . "/ptb_zpte_tpl_{$pid}/";
+        @mkdir($this->cacheDir, 0777, true);
+        @mkdir($this->tplDir, 0777, true);
+        $GLOBALS['siteConf'] = array(
+            'tplDir' => $this->tplDir,
+            'tplBaseDir' => dirname($this->tplDir),
+            'tplCacheBaseDir' => $this->cacheDir,
+        );
+    }
+
+    public function prepare(string $tpl): void
+    {
+        // Untimed: write source, then one full production render so the
+        // compiled artifact exists on disk (render rounds are cache hits).
+        file_put_contents($this->tplDir . 'bench.htm', $tpl);
+        $GLOBALS['a'] = true;
+        $GLOBALS['items'] = array('x');
+        Zandy_Template::outString('bench.htm', $this->tplDir, $this->cacheDir);
+        unset($GLOBALS['a'], $GLOBALS['items']);
+    }
+
+    public function compile(string $tpl, string $salt): void
+    {
+        // Pure compile: structural validation + codegen, in-memory.
+        // (The salt comment keeps content — and cache keys — fresh per round.)
+        Zandy_Template::parse($tpl . '<!--{* ' . $salt . ' *}-->', $this->tplDir, $this->cacheDir);
+    }
+
+    public function render(array $data): string
+    {
+        // 场景数据全量注入 $GLOBALS（outString 生产口径：模板变量来自
+        // 全局/白名单作用域）——渲染后清理，避免跨渲染残留
+        foreach ($data as $k => $v) {
+            $GLOBALS[$k] = $v;
+        }
+        $out = Zandy_Template::outString('bench.htm', $this->tplDir, $this->cacheDir);
+        foreach ($data as $k => $v) {
+            unset($GLOBALS[$k]);
+        }
+        return $out;
+    }
+
+    public function translateSynthetic(string $zpteTemplate): string
+    {
+        return $zpteTemplate; // ZPTE native syntax — identity translation
+    }
+
+    public function persistArtifact(string $translated): void
+    {
+        // compile() = parse(), in-memory only — write the source file
+        // and run one full production render (untimed) so the compiled
+        // artifact exists for the steady-state render scope.
+        file_put_contents($this->tplDir . 'bench.htm', $translated);
+        $GLOBALS['a'] = true;
+        $GLOBALS['items'] = array('x');
+        Zandy_Template::outString('bench.htm', $this->tplDir, $this->cacheDir);
+        unset($GLOBALS['a'], $GLOBALS['items']);
+    }
+
+    public function clearCompiledArtifacts(): void
+    {
+        self::nukeTree($this->cacheDir);
+        @mkdir($this->cacheDir, 0777, true);
+    }
+
+    public function setAutoEscape(bool $on): void
+    {
+        $GLOBALS['siteConf']['auto_escape'] = $on;
+    }
+
+    private static function nukeTree(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $f) {
+            $f->isDir() ? rmdir($f->getPathname()) : @unlink($f->getPathname());
+        }
+        if (is_dir($dir)) {
+            @rmdir($dir);
+        }
+    }
+}
