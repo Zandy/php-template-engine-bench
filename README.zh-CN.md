@@ -1,3 +1,5 @@
+[中文](README.zh-CN.md) | [English](README.md)
+
 # PHP Template Engine Bench（中文版）
 
 一个公平、可复现的 PHP 模板引擎基准测试工具——编译与渲染双口径、
