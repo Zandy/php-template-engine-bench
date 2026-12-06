@@ -81,9 +81,11 @@ final class ZpteEngine implements EngineAdapter
 
     public function compile(string $tpl, string $salt): void
     {
-        // Pure compile: structural validation + codegen, in-memory.
-        // (The salt comment keeps content — and cache keys — fresh per round.)
-        Zandy_Template::parse($tpl . '<!--{* ' . $salt . ' *}-->', $this->tplDir, $this->cacheDir);
+        // 口径对齐（Twig load / Blade compile 均含产物落盘）：ZPTE 编译
+        // 同样计入产物写入——codegen + persist，无 lint 子进程、无渲染。
+        // （此前为纯内存 parse，漏计落盘，对 ZPTE 不公平——方法论审计修正）
+        $code = Zandy_Template::parse($tpl . '<!--{* ' . $salt . ' *}-->', $this->tplDir, $this->cacheDir);
+        file_put_contents($this->cacheDir . 'bench_compiled.php', $code);
     }
 
     public function render(array $data): string

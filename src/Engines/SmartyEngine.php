@@ -73,6 +73,11 @@ final class SmartyEngine implements EngineAdapter
         // true cache-hit executions.
         $name = 'bench_' . $salt . '.tpl';
         file_put_contents($this->viewsDir . $name, $tpl . '{* ' . $salt . ' *}');
+        // 口径注记：Smarty 5 无独立「编译+落盘」公开 API（编译与渲染在
+        // fetch 内交织），本口径用 fetch = 编译+落盘+一次渲染——渲染部分
+        // 仅占其编译总量 ~2%（~0.3ms/12ms），不对称方向为不利 Smarty
+        //（方法论已披露；Twig load / Blade compile / ZPTE parse+write 均
+        // 为纯编译+落盘）
         $this->smarty->fetch($name);
         $this->lastName = $name;
     }

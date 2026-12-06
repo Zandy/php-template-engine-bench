@@ -40,28 +40,30 @@ md5）。只校验自己输出的基准不叫基准。
 最新：[results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
 （macOS Apple Silicon、PHP 8.6.0 CLI + OPcache、2026-12-06）
 
-摘要（200KB × 5 轮中位数，单位 ms）。ZPTE 以四产物语法形态参测
-（heredoc=默认/BC、nowdoc、quote、native）——四形态渲染输出逐字节一致：
+摘要（200KB × 9 轮中位数，单位 ms）。ZPTE 以四产物语法形态参测
+（heredoc=默认/BC、nowdoc、quote、native）——四形态渲染输出逐字节一致。
+Twig-reused（复用 Environment）为对照行，证明框架构建成本可忽略：
 
-| 场景 | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
-|---|---|---|---|---|---|---|---|
-| text-page（编译） | **3.89** | 3.88 | 4.68 | 5.32 | 11.01 | 11.86 | 6.43 |
-| text-page（渲染） | 0.89 | 0.64 | 0.43 | **0.38** | 0.24 | 0.27 | 7.45 |
-| data-table（编译） | 0.09 | 0.10 | **0.07** | 0.08 | 0.69 | 0.77 | 0.31 |
-| data-table（渲染） | 0.15 | 0.15 | 0.14 | **0.13** | 0.30 | 0.20 | 0.52 |
-| deep-nest（编译） | 0.08 | 0.08 | **0.06** | **0.06** | 0.67 | 1.26 | 0.34 |
-| deep-nest（渲染） | 0.20 | 0.21 | 0.21 | **0.19** | 0.78 | 0.67 | 1.86 |
+| 场景 | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Twig-reused | Smarty | Blade |
+|---|---|---|---|---|---|---|---|---|
+| text-page（编译） | **4.11** | 4.14 | 4.91 | 5.62 | 11.46 | 11.42 | 12.20 | 5.73 |
+| text-page（渲染） | 0.91 | 0.63 | 0.45 | **0.38** | 0.25 | 0.24 | 0.27 | 7.17 |
+| data-table（编译） | 0.17 | 0.17 | **0.16** | 0.16 | 0.66 | 0.70 | 0.75 | 0.30 |
+| data-table（渲染） | 0.14 | 0.13 | **0.12** | 0.14 | 0.29 | 0.28 | 0.20 | 0.54 |
+| deep-nest（编译） | 0.17 | 0.17 | 0.16 | **0.14** | 0.61 | 0.60 | 1.22 | 0.30 |
+| deep-nest（渲染） | 0.21 | 0.22 | 0.20 | **0.20** | 0.78 | 0.78 | 0.70 | 1.83 |
 
 解读（详见 docs/methodology.md）：
 
 - **编译：三场景 × 四形态全部最快**——单遍流式 codegen（不构建 AST），
-  成本为竞对的 1/2 至 1/10，且结构校验融合在同一遍内（heredoc/nowdoc
-  最轻 ~3.9ms，native 最重 ~5.3ms 仍 2 倍快于 Twig）；
+  口径为 codegen **+ 产物落盘**（本轮方法论修正——此前 ZPTE 漏计落盘）：
+  heredoc/nowdoc 最轻 ~4.1ms，native 最重 ~5.6ms 仍 2 倍快于 Twig；
 - **渲染：分场景互有胜负**——深嵌套与数据表格 ZPTE 四形态包揽前列
-  （编译期平坦产物、opcode 命中后零运行时链路，四形态间在噪声内）；
-  大体积静态文本页 Twig/Smarty 仍领先（yield 流式输出路径在 227KB
-  静态文本上结构性优于 echo-into-ob——ZPTE-native 已把差距从 7 倍
-  收窄到 1.6 倍，产物 yield 化在路线图中）；
+  （编译期平坦产物、opcode 命中后零运行时链路）；大体积静态文本页
+  Twig/Smarty 领先——且这是**架构差**（yield 流式 vs echo-into-ob），
+  **不是框架开销**：Twig-reused 对照行（复用 Environment）渲染与新建
+  完全相同（0.24 vs 0.25ms），Environment 构建实测仅 0.003ms——此前
+  「~0.1ms 框架成本」注记系误判，特此更正；
 - **Blade 三场景渲染均最慢**——CompilerEngine 每渲染 stat 编译文件。
 
 我们刻意发布了竞品胜出的场景。作者引擎全赢的基准看起来像被操纵的；

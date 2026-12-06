@@ -6,28 +6,39 @@ Scope contract for every measured column, with the rationale. 中文对照见
 ## Compile（编译）
 
 **EN**: Timed cold-cache compile of the template source — structural
-validation + code generation only. Salt is appended to the source so
-rounds cannot collide with stale artifacts (PHP's own file-stat cache
-and second-granularity mtime comparisons would otherwise allow false
-hits after the runner wipes the compile directory). No lint subprocess,
-no rendering, no disk writes for ZPTE (its `parse()` is in-memory
-codegen); Twig `load()` / Blade `compile()` persist to their caches by
-design — that IS their compile scope.
+validation + code generation **plus artifact persist** (aligned across
+engines: Twig `load()` / Blade `compile()` persist by design, so ZPTE's
+scope includes its artifact write too — a methodology-audit fix; ZPTE
+previously measured in-memory `parse()` only, understating its compile
+cost). Salt is appended to the source so rounds cannot collide with
+stale artifacts (PHP's own file-stat cache and second-granularity mtime
+comparisons would otherwise allow false hits after the runner wipes the
+compile directory). No lint subprocess, no rendering.
 
 Per-engine notes:
-- ZPTE: `parse()` — structural validation fused with codegen in a
-  single streaming pass (v1.17.0 fusion);
+- ZPTE: `parse()` + artifact write — structural validation fused with
+  codegen in a single streaming pass (v1.17.0 fusion);
 - Twig: `Environment::load()` with `ArrayLoader` + disk cache;
 - Smarty: `fetch()` on a fresh template name — Smarty 5 privatised its
-  compile API, so this scope includes the first render (documented,
-  not hidden);
+  compile API (compile and render are interleaved inside `fetch`), so
+  this scope includes one render (~2% of its compile total; the
+  asymmetry is AGAINST Smarty, documented not hidden);
 - Blade: `BladeCompiler::compile()`.
 
-**中文**：计时的冷缓存纯编译——只做结构校验 + 代码生成。salt 注入
-模板源防止轮间与残留产物假命中（否则 PHP 的文件 stat 缓存与秒级
-mtime 比对会在运行器清空编译目录后产生假命中）。ZPTE 无 lint 子进程、
-无落盘、无渲染（`parse()` 为内存内 codegen）；Twig `load()` /
-Blade `compile()` 按设计落盘到各自缓存——这就是它们的编译口径。
+**中文**：计时的冷缓存编译——结构校验 + 代码生成 **+ 产物落盘**（跨引擎
+对齐：Twig `load()` / Blade `compile()` 按设计落盘，故 ZPTE 口径同样
+计入产物写入——方法论审计修正；此前 ZPTE 只测内存 `parse()`，低估了
+自身编译成本）。salt 注入模板源防止轮间与残留产物假命中（否则 PHP 的
+文件 stat 缓存与秒级 mtime 比对会在运行器清空编译目录后产生假命中）。
+无 lint 子进程、无渲染。
+
+- ZPTE：`parse()` + 产物写入——结构校验与 codegen 单遍流式融合
+  （v1.17.0 融合）；
+- Twig：`Environment::load()`（ArrayLoader + 磁盘缓存）；
+- Smarty：新模板名 `fetch()`——Smarty 5 编译 API 私有化（编译与渲染
+  在 fetch 内交织），口径含一次渲染（约占其编译总量 2%，不对称方向
+  为不利 Smarty，披露而非隐瞒）；
+- Blade：`BladeCompiler::compile()`。
 
 ## Render（渲染）
 

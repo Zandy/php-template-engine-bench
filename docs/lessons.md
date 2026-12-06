@@ -114,14 +114,50 @@ measures directly (render total ≈ 0.11-0.36ms steady state).
 **修正**：废弃顶层下限测量；生产等价分解 = 函数作用域内的守护链 +
 产物执行——修正后的基准直接测的就是它（稳态渲染总计 0.11-0.36ms）。
 
+## Lesson 4 — 框架成本与编译口径的「想当然」（2026-12-06 方法论审计）
+
+**EN**: A self-audit of the four-form matrix caught two credibility
+defects, both from assumptions rather than measurement:
+
+1. **Compile scope asymmetry (favoring ZPTE)**: ZPTE's compile was pure
+   in-memory `parse()`, while Twig `load()` / Blade `compile()` persist
+   their artifacts to disk by design — ZPTE's compile was understated
+   (text-page 3.9→4.1ms, data-table 0.09→0.17ms after adding the write).
+   Fix: all compile scopes are now codegen **+ artifact persist**.
+2. **"Twig pays ~0.1ms Environment construction per render" (a
+   face-saving rationalization)**: measured directly, Environment
+   construction is **0.003ms** (1000-run mean), and a persistent-
+   Environment control row (Twig-reused) renders identically to fresh
+   Twig (0.24 vs 0.25ms). The text-page render gap is the rendering
+   path itself (yield-streaming vs echo-into-ob), not framework
+   overhead. The earlier note was wrong and is corrected in the README
+   and results.
+
+**中文**：对四形态矩阵的自我审计发现两处可信度缺陷，均源于想当然而非
+实测：
+
+1. **编译口径不对称（利于 ZPTE）**：ZPTE 编译原为纯内存 `parse()`，
+   而 Twig `load()` / Blade `compile()` 按设计落盘——ZPTE 编译被低估
+   （补计落盘后 text-page 3.9→4.1ms、data-table 0.09→0.17ms）。修正：
+   编译口径统一为 codegen **+ 产物落盘**。
+2. **「Twig 每渲染 Environment 构建 ~0.1ms」（一句挽尊式托辞）**：
+   实测构建仅 **0.003ms**（千次均值），复用 Environment 对照行
+   （Twig-reused）渲染与新建完全相同（0.24 vs 0.25ms）——text-page
+   渲染差距是渲染路径本身（yield 流式 vs echo-into-ob），不是框架
+   开销。此前注记系误判，已在 README 与结果文档更正。
+
 ## Meta-lesson / 总教训
 
 Every benchmark scope must answer one question before a number is
 published: **"In production, at this exact step, what actually happens?"**
 All three errors above came from measuring a different thing than what
 production does (development-time lint; cold-opcode path; polluted
-global scope) and presenting it as the production behavior.
+global scope) and presenting it as the production behavior. Lesson 4
+adds: **every asymmetry claim must be measured, not assumed** — especially
+the ones that flatter the author's engine.
 
 每个基准口径在发布数字前必须回答一个问题：**"生产环境中，这一步
 到底发生什么？"** 上述三次错误都源于测了别的东西（开发期 lint、
-冷 opcode 路径、被污染的全局作用域），却当成生产行为发布。
+冷 opcode 路径、被污染的全局作用域），却当成生产行为发布。第 4 课
+补充：**每个不对称性声明都必须实测而非假设**——尤其是那些恰好
+美化作者引擎的声明。

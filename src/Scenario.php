@@ -31,7 +31,14 @@ final class Scenario
     /** Template source for one engine (falls back to ZPTE source). */
     public function templateFor(string $engineName): string
     {
-        return $this->templates[$engineName] ?? $this->templates['ZPTE'];
+        if (isset($this->templates[$engineName])) {
+            return $this->templates[$engineName];
+        }
+        // 变体引擎名（Twig-reused / ZPTE-native 等）回退到基础引擎模板
+        //（'-' 前缀段）——此前直接回退 ZPTE 模板，Twig-reused 拿到 ZPTE
+        // 语法模板渲染出错误内容（口径审计修正）
+        $base = strtok($engineName, '-');
+        return $this->templates[$base] ?? $this->templates['ZPTE'];
     }
 
     /**

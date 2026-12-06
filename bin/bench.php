@@ -76,6 +76,8 @@ function ptb_engines(): array
         new ZpteEngine('quote', 'ZPTE-quote'),
         new ZpteEngine('native', 'ZPTE-native'),
         new TwigEngine(),
+        // 稳态渲染对照：复用 Environment 的真实应用形态（框架零构建成本）
+        new TwigEngine(true),
         new SmartyEngine(),
         new BladeEngine(),
     );

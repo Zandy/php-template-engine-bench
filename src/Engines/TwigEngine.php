@@ -22,10 +22,22 @@ final class TwigEngine implements EngineAdapter
     private string $cacheDir = '';
     private bool $autoEscape = true;
     private ArrayLoader $loader;
+    private bool $reuseEnvironment = false;
+    private ?Environment $sharedEnv = null;
+
+    /**
+     * @param bool $reuseEnvironment true=渲染复用同一 Environment（真实应用
+     * 形态——框架对象一次构建多次渲染）；false=每渲染 new Environment
+     * （朴素用法，含框架构建开销）。用于「稳态渲染」对照口径。
+     */
+    public function __construct(bool $reuseEnvironment = false)
+    {
+        $this->reuseEnvironment = $reuseEnvironment;
+    }
 
     public function name(): string
     {
-        return 'Twig';
+        return $this->reuseEnvironment ? 'Twig-reused' : 'Twig';
     }
 
     public function version(): string
@@ -59,18 +71,31 @@ final class TwigEngine implements EngineAdapter
     public function prepare(string $tpl): void
     {
         $this->loader->setTemplate('bench.twig', $tpl);
+        // 场景切换：共享 Environment 按模板名缓存编译类——必须失效重建，
+        // 否则跨场景复用到旧模板（输出错位）
+        $this->sharedEnv = null;
         $this->newEnvironment()->load('bench.twig');
     }
 
     public function compile(string $tpl, string $salt): void
     {
         // Salt comment changes the source → cache invalidated → full recompile.
+        // 注意：不重置 sharedEnv——渲染稳态依赖跨轮复用同一 Environment
+        //（其内存编译类缓存使渲染轮零构建零重编译；盐注释被 Twig 剥离，
+        // 各轮输出逐字节一致）。场景切换由 prepare() 重置
         $this->loader->setTemplate('bench.twig', $tpl . '{# ' . $salt . ' #}');
         $this->newEnvironment()->load('bench.twig');
     }
 
     public function render(array $data): string
     {
+        // 稳态对照口径：复用 Environment 时框架对象零构建成本
+        if ($this->reuseEnvironment) {
+            if ($this->sharedEnv === null) {
+                $this->sharedEnv = $this->newEnvironment();
+            }
+            return $this->sharedEnv->render('bench.twig', $data);
+        }
         return $this->newEnvironment()->render('bench.twig', $data);
     }
 
