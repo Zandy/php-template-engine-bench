@@ -6,7 +6,7 @@
     "require": {
         "php": ">=8.1",
         "composer-runtime-api": "^2.0",
-        "zandy/php-template-engine": "^1.18"
+        "zandy/php-template-engine": "^1.19"
     },
     "require-dev": {
         "twig/twig": "^3.0",

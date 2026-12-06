@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "955310f543100560a27f8eb5ed38688a",
+    "content-hash": "7d4a705b0c6972174b86236a449d2e1c",
     "packages": [
         {
             "name": "zandy/php-template-engine",
-            "version": "v1.18.0",
+            "version": "v1.19.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Zandy/php-template-engine.git",
-                "reference": "7900de9ff70e06c6a0803c6f7dcc5371d20369aa"
+                "reference": "9231076d8e7ebaac7eab2e8b3078a3e2b53190ea"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Zandy/php-template-engine/zipball/7900de9ff70e06c6a0803c6f7dcc5371d20369aa",
-                "reference": "7900de9ff70e06c6a0803c6f7dcc5371d20369aa",
+                "url": "https://api.github.com/repos/Zandy/php-template-engine/zipball/9231076d8e7ebaac7eab2e8b3078a3e2b53190ea",
+                "reference": "9231076d8e7ebaac7eab2e8b3078a3e2b53190ea",
                 "shasum": ""
             },
             "require": {
@@ -58,8 +58,8 @@
                 "issues": "https://github.com/Zandy/php-template-engine/issues",
                 "source": "https://github.com/Zandy/php-template-engine"
             },
-            "time": "2026-12-05T06:15:11+00:00",
-            "published-time": "2026-12-05T06:38:18+00:00"
+            "time": "2026-12-06T14:51:12+00:00",
+            "published-time": "2026-12-06T14:59:06+00:00"
         }
     ],
     "packages-dev": [
