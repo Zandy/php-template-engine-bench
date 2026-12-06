@@ -225,7 +225,7 @@ MIT — see [LICENSE](LICENSE).
 
 ---
 
-[English](#php-template-engine-bench)（页内上方英文档） | 中文（本节）
+[English](#php-template-engine-bench) (doc above) | 中文（本节）
 
 
 # PHP Template Engine Bench（中文版）
