@@ -88,19 +88,45 @@ results with explanations are the trustworthy form.
 
 ## Reproduce
 
+**Prerequisites**: PHP CLI ≥ 8.0 with the opcache extension. The FPM
+environments additionally need `php-fpm` and Apache `httpd` with
+`mod_proxy_fcgi` (auto-detected; FPM envs are skipped with a notice if
+absent — CLI envs still run).
+
 ```bash
 composer install
-php -d opcache.enable=1 -d opcache.enable_cli=1 bin/bench.php 200 5
+
+# Full environment matrix (6 envs: CLI/FPM × opcache off/on-prot0/on-prot2)
+php bin/bench-env.php 200 9
+
+# Single environment / single engine / classic CLI run
+php bin/bench-env.php 200 9 --env=cli-on-prot0
+php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --format=markdown
 ```
 
-- Argument 1: template size in KB (default 200)
-- Argument 2: rounds per scope (default 5, median reported)
-- `--engine=Twig` to isolate one engine (subprocess isolation is automatic)
-- `--format=markdown` for a paste-ready table
+- Argument 1: template size KB (default 200); argument 2: rounds (median).
+- `--env=` selects environments: `cli-opcache-off`, `cli-on-prot0`,
+  `cli-on-prot2`, `fpm-opcache-off`, `fpm-on-prot0`, `fpm-on-prot2`.
+- The runner pins all opcache settings explicitly (`opcache.enable`,
+  `opcache.enable_cli`, `opcache.file_update_protection`) — results do
+  not depend on your php.ini.
 
-Each engine runs in an isolated subprocess (memory-peak measurement
-requires it). Output correctness is validated: all engines must produce
-identical content per scenario.
+**Expected conclusions** (robust across machines; absolute numbers vary
+with hardware, the *relative* findings should reproduce):
+
+1. **Steady state (`*-on-prot0`, opcache on + aged artifact)**: ZPTE wins
+   every scenario in both compile and render; text-page render ~2-2.5×
+   faster than Twig.
+2. **Fresh window (`*-on-prot2`) or opcache off**: include-based engines
+   (ZPTE/Blade/Smarty) recompile the artifact per render and trail Twig
+   (whose compiled class persists in memory) — a 2-second post-deploy
+   window, not the steady state.
+3. **Compile**: ZPTE is ~2-3× faster than Twig/Smarty in all environments.
+4. All engines produce byte-identical output per scenario (md5-enforced).
+
+If your reproduction contradicts any of these, that's a bug in the
+benchmark — please open an issue with your `php -v`, OS, and the full
+`bench-env.php` output.
 
 ## Adding an engine
 
@@ -227,18 +253,39 @@ text-page 渲染 0.07-0.08ms，约为 Twig（0.21ms）的 1/2.4。
 
 ## 复现
 
+**前置依赖**：PHP CLI ≥ 8.0（含 opcache 扩展）。FPM 环境另需
+`php-fpm` 与带 `mod_proxy_fcgi` 的 Apache `httpd`（自动探测；缺失时
+自动跳过 FPM 环境并提示——CLI 环境照常运行）。
+
 ```bash
 composer install
-php -d opcache.enable=1 -d opcache.enable_cli=1 bin/bench.php 200 5
+
+# 完整环境矩阵（6 环境：CLI/FPM × opcache 关/开-prot0/开-prot2）
+php bin/bench-env.php 200 9
+
+# 单环境 / 单引擎 / 经典 CLI
+php bin/bench-env.php 200 9 --env=cli-on-prot0
+php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --format=markdown
 ```
 
-- 参数 1：模板大小 KB（默认 200）
-- 参数 2：每口径轮数（默认 5，报告中位数）
-- `--engine=Twig` 单独测一个引擎（自动子进程隔离）
-- `--format=markdown` 输出可直接粘贴的表格
+- 参数 1：模板大小 KB（默认 200）；参数 2：轮数（报告中位数）。
+- `--env=` 选择环境：`cli-opcache-off`、`cli-on-prot0`、`cli-on-prot2`、
+  `fpm-opcache-off`、`fpm-on-prot0`、`fpm-on-prot2`。
+- 运行器显式固定全部 opcache 参数（`opcache.enable`、`enable_cli`、
+  `file_update_protection`）——结果不依赖你的 php.ini。
 
-每个引擎在独立子进程中运行（内存峰值测量需要）。输出正确性强制校验：
-同场景所有引擎必须产出一致内容。
+**预期结论**（跨机器稳健；绝对数值随硬件变，*相对*结论应可复现）：
+
+1. **出窗稳态（`*-on-prot0`）**：ZPTE 编译与渲染全场景第一，
+   text-page 渲染约为 Twig 的 1/2~1/2.5；
+2. **部署窗内（`*-on-prot2`）或 opcache 关**：include 型引擎
+  （ZPTE/Blade/Smarty）每渲染重编译产物、落后 Twig（其编译类驻留
+   内存）——这只是 2 秒部署窗口，非稳态；
+3. **编译**：全环境 ZPTE 约为 Twig/Smarty 的 1/2~1/3；
+4. 全引擎同场景输出逐字节一致（md5 强制校验）。
+
+若你的复现与上述结论矛盾，那是基准的 bug——请带上 `php -v`、操作系统
+与 `bench-env.php` 完整输出开 issue。
 
 ## 添加引擎
 

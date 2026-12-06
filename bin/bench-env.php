@@ -3,23 +3,32 @@
 declare(strict_types=1);
 
 /**
- * 环境矩阵基准编排器——同一基准在四套运行环境下各实测一遍：
+ * 环境矩阵基准编排器——同一基准在六套运行环境下各实测一遍：
  *
- *   cli-opcache-off   CLI SAPI，opcache 关
- *   cli-opcache-on    CLI SAPI，opcache 开（enable_cli）
- *   fpm-opcache-off   PHP-FPM（经 Apache mod_proxy_fcgi），opcache 关
- *   fpm-opcache-on    PHP-FPM（经 Apache mod_proxy_fcgi），opcache 开
+ *   cli-opcache-off    CLI SAPI，opcache 关
+ *   cli-on-prot0       CLI，opcache 开 + file_update_protection=0（出窗稳态）
+ *   cli-on-prot2       CLI，opcache 开 + file_update_protection=2（窗内，PHP 默认）
+ *   fpm-opcache-off    PHP-FPM（经 Apache mod_proxy_fcgi），opcache 关
+ *   fpm-on-prot0       FPM，opcache 开 + protection=0
+ *   fpm-on-prot2       FPM，opcache 开 + protection=2
  *
- * 为什么需要环境矩阵：CLI SAPI 下 opcache 不缓存 include 的文件
- *（实测 hits=0），include 型引擎（ZPTE/Blade）的编译产物每渲染被
- * 重新编译——CLI 渲染口径对它们系统性失真；FPM 下 opcache SHM 跨
- * 请求持久，产物字节码被缓存，才是生产稳态。所有数字均为对应环境
- * 内的真实测量，不跨环境推算。
+ * 为什么需要环境矩阵：
+ * - opcache.file_update_protection（默认 2s）不缓存窗口内新写文件——
+ *   「编译产物 + 立即渲染」的基准形态对 include 型引擎（ZPTE/Blade/
+ *   Smarty）系统性失真（每渲染重编译）；生产产物编译一次长期渲染
+ *  （出窗被缓存）。prot0 模拟出窗稳态、prot2 保留窗内真实，两态并列；
+ * - Twig 对窗口免疫（编译类加载一次驻留内存）——矩阵把它作为对照；
+ * - opcache-off 展示无缓存时的真实重编译成本。
+ * 所有数字均为对应环境内的真实测量，不跨环境推算。
  *
  * 用法：
- *   php bin/bench-env.php [sizeKB] [rounds] [--env=cli-opcache-on,fpm-opcache-on]
+ *   php bin/bench-env.php [sizeKB] [rounds] [--env=cli-on-prot0,fpm-on-prot0]
  *
- * 依赖：macOS 自带 /usr/sbin/httpd（mod_proxy_fcgi）+ php-fpm。
+ * 依赖：
+ * - CLI 环境：仅 PHP CLI（含 opcache 扩展）——任何机器可跑；
+ * - FPM 环境：php-fpm + Apache httpd（mod_proxy_fcgi）。自动探测
+ *  （php-fpm 于 PATH 或 /opt/homebrew/sbin、/usr/sbin；httpd 于
+ *   /usr/sbin 或 PATH），缺失时自动跳过 FPM 环境并提示（CLI 照常）。
  * 引擎源码：PTB_ZPTE_PATH 指向开发版 Template.php（CLI 与 FPM 均注入）。
  */
 
@@ -27,6 +36,35 @@ $ROOT = dirname(__DIR__);
 $WORK = sys_get_temp_dir() . '/ptb_env_' . getmypid();
 @mkdir($WORK, 0777, true);
 @mkdir($WORK . '/mutex', 0777, true);
+
+/** 探测可执行文件（PATH + 常见位置），返回路径或 null */
+function ptb_which(string $name, array $candidates): ?string
+{
+    $p = trim((string) shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null'));
+    if ($p !== '') {
+        return $p;
+    }
+    foreach ($candidates as $c) {
+        if (is_file($c) && is_executable($c)) {
+            return $c;
+        }
+    }
+    return null;
+}
+
+$PHP_FPM = ptb_which('php-fpm', array('/opt/homebrew/sbin/php-fpm', '/usr/sbin/php-fpm', '/usr/local/sbin/php-fpm'));
+$HTTPD = ptb_which('httpd', array('/usr/sbin/httpd', '/usr/local/bin/httpd', '/opt/homebrew/bin/httpd'));
+// mod_proxy_fcgi：macOS 在 /usr/libexec/apache2，其他布局由 httpd -M 探测
+$FCGI_OK = false;
+if ($HTTPD !== null) {
+    if (is_file('/usr/libexec/apache2/mod_proxy_fcgi.so')) {
+        $FCGI_OK = true;
+    } else {
+        $mods = (string) @shell_exec(escapeshellarg($HTTPD) . ' -M 2>/dev/null');
+        $FCGI_OK = strpos($mods, 'proxy_fcgi') !== false;
+    }
+}
+$FPM_AVAILABLE = $PHP_FPM !== null && $HTTPD !== null && $FCGI_OK;
 
 $sizeKB = 200;
 $rounds = 9;
@@ -44,17 +82,29 @@ foreach (array_slice($GLOBALS['argv'], 1) as $arg) {
     }
 }
 
-$ALL_ENVS = array('cli-opcache-off', 'cli-opcache-on', 'fpm-opcache-off', 'fpm-opcache-on');
-$ENVS = $onlyEnvs ? array_values(array_intersect($ALL_ENVS, $onlyEnvs)) : $ALL_ENVS;
+// 环境矩阵：SAPI × opcache × file_update_protection 三维度。
+// 保护窗（默认 2s）是真实生产变量——prot0=出窗稳态（产物编译已久被缓存），
+// prot2=窗内（部署/改模板后 2 秒内，新产物不被缓存每渲染重编译）。
+// 两态并列实测，结论才可复现（别人能核对稳态与部署窗两种情形）
+$ALL_ENVS = array(
+    'cli-opcache-off' => array('sapi' => 'cli', 'opc' => '0', 'prot' => '0'),
+    'cli-on-prot0' => array('sapi' => 'cli', 'opc' => '1', 'prot' => '0'),
+    'cli-on-prot2' => array('sapi' => 'cli', 'opc' => '1', 'prot' => '2'),
+    'fpm-opcache-off' => array('sapi' => 'fpm', 'opc' => '0', 'prot' => '0'),
+    'fpm-on-prot0' => array('sapi' => 'fpm', 'opc' => '1', 'prot' => '0'),
+    'fpm-on-prot2' => array('sapi' => 'fpm', 'opc' => '1', 'prot' => '2'),
+);
+$ENVS = $onlyEnvs ? array_values(array_intersect(array_keys($ALL_ENVS), $onlyEnvs)) : array_keys($ALL_ENVS);
 
 $ENGINE_NAMES = array('ZPTE', 'ZPTE-nowdoc', 'ZPTE-quote', 'ZPTE-native', 'Twig', 'Twig-reused', 'Smarty', 'Blade');
 
 /** 运行 CLI 环境，返回 engine => scenario => [compile, render] */
-function runCli(string $opc, int $sizeKB, int $rounds, string $ROOT): array
+function runCli(string $opc, string $prot, int $sizeKB, int $rounds, string $ROOT): array
 {
     $cmd = escapeshellarg(PHP_BINARY)
         . ' -d opcache.enable=' . $opc
         . ' -d opcache.enable_cli=' . $opc
+        . ' -d opcache.file_update_protection=' . $prot
         . ' ' . escapeshellarg($ROOT . '/bin/bench.php')
         . ' ' . $sizeKB . ' ' . $rounds . ' --format=markdown 2>/dev/null';
     $out = shell_exec($cmd);
@@ -62,8 +112,9 @@ function runCli(string $opc, int $sizeKB, int $rounds, string $ROOT): array
 }
 
 /** 运行 FPM 环境（起 php-fpm + httpd，逐引擎 curl，收尾），返回同构 */
-function runFpm(string $opc, int $sizeKB, int $rounds, string $ROOT, string $WORK): array
+function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROOT, string $WORK): array
 {
+    global $PHP_FPM, $HTTPD;
     $fpmConf = $WORK . '/php-fpm.conf';
     $httpdConf = $WORK . '/httpd.conf';
     $fpmPort = 9099;
@@ -99,15 +150,15 @@ function runFpm(string $opc, int $sizeKB, int $rounds, string $ROOT, string $WOR
         . "ProxyPassMatch ^/(.*\\.php)\$ fcgi://127.0.0.1:{$fpmPort}{$ROOT}/public/\$1\n");
 
     // 启动 php-fpm（后台）
-    $fpmCmd = '/opt/homebrew/sbin/php-fpm -y ' . escapeshellarg($fpmConf)
+    $fpmCmd = escapeshellarg($PHP_FPM) . ' -y ' . escapeshellarg($fpmConf)
         . ' -d opcache.enable=' . $opc
         . ' -d opcache.memory_consumption=256'
         // 同 CLI：渲染口径模拟生产 aged-artifact 缓存态（出保护窗）
-        . ' -d opcache.file_update_protection=0'
+        . ' -d opcache.file_update_protection=' . $prot
         . ' > /dev/null 2>&1 & echo $!';
     $fpmPid = (int) shell_exec($fpmCmd);
     // 启动 httpd
-    shell_exec('/usr/sbin/httpd -f ' . escapeshellarg($httpdConf) . ' -k start 2>/dev/null');
+    shell_exec(escapeshellarg($HTTPD) . ' -f ' . escapeshellarg($httpdConf) . ' -k start 2>/dev/null');
 
     // 等待就绪（探测引擎清单端点）
     $ready = false;
@@ -137,7 +188,7 @@ function runFpm(string $opc, int $sizeKB, int $rounds, string $ROOT, string $WOR
     }
 
     // 收尾
-    shell_exec('/usr/sbin/httpd -f ' . escapeshellarg($httpdConf) . ' -k stop 2>/dev/null');
+    shell_exec(escapeshellarg($HTTPD) . ' -f ' . escapeshellarg($httpdConf) . ' -k stop 2>/dev/null');
     if ($fpmPid > 0) {
         posix_kill($fpmPid, SIGTERM);
     }
@@ -179,12 +230,16 @@ $GLOBALS['ENGINE_NAMES_CSV'] = implode(',', $ENGINE_NAMES);
 
 $results = array();
 foreach ($ENVS as $env) {
-    $opc = substr($env, -2) === 'on' ? '1' : '0';
     fwrite(STDERR, "[bench-env] 运行 {$env} ...\n");
-    if (strpos($env, 'cli') === 0) {
-        $results[$env] = runCli($opc, $sizeKB, $rounds, $ROOT);
+    $conf = $ALL_ENVS[$env];
+    if ($conf['sapi'] === 'cli') {
+        $results[$env] = runCli($conf['opc'], $conf['prot'], $sizeKB, $rounds, $ROOT);
     } else {
-        $results[$env] = runFpm($opc, $sizeKB, $rounds, $ROOT, $WORK);
+        if (!$FPM_AVAILABLE) {
+            fwrite(STDERR, "[bench-env] 跳过 {$env}（未检测到 php-fpm/httpd+mod_proxy_fcgi）\n");
+            continue;
+        }
+        $results[$env] = runFpm($conf['opc'], $conf['prot'], $sizeKB, $rounds, $ROOT, $WORK);
     }
 }
 

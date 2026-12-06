@@ -87,16 +87,17 @@ function ptb_engines(): array
 /** Spawn an isolated subprocess for one engine (memory peak requires it). */
 function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $format): int
 {
-    // opcache 状态继承父进程（bench-env 经 -d 控制；默认开）
+    // opcache 与 file_update_protection 状态继承父进程（bench-env 经 -d
+    // 控制；默认 opcache 开、保护窗 2s=PHP 默认）
     $opcEnable = ini_get('opcache.enable') ? '1' : '0';
     $opcCli = ini_get('opcache.enable_cli') ? '1' : '0';
+    $fup = ini_get('opcache.file_update_protection');
+    $fup = ($fup === false || $fup === '') ? '2' : $fup;
     $cmd = escapeshellarg(PHP_BINARY)
         . ' -d opcache.enable=' . $opcEnable . ' -d opcache.enable_cli=' . $opcCli
-        // 渲染口径模拟生产 aged-artifact 缓存态：opcache.file_update_protection
-        //（默认 2s）不缓存新写文件——基准在保护窗内编译+渲染会每渲染重编译；
-        // 生产产物编译一次长期渲染（早已出窗）必被缓存。置 0 使基准渲染
-        // 反映生产出窗稳态（对 Twig 无影响——其类加载一次后免疫）
-        . ' -d opcache.file_update_protection=0 '
+        // 渲染口径的 file_update_protection 由父进程（bench-env）控制：
+        // prot0=出窗稳态、prot2=窗内（部署后 2s）——两态并列实测
+        . ' -d opcache.file_update_protection=' . $fup . ' '
         . escapeshellarg(__FILE__)
         . ' ' . escapeshellarg((string) $sizeKB) . ' ' . escapeshellarg((string) $rounds)
         . ' --engine=' . escapeshellarg($engine)
