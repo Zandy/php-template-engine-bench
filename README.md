@@ -15,7 +15,7 @@ extended: add an adapter for your engine and run the same scenarios.
 
 | Engine | Version tested | Adapter |
 |---|---|---|
-| ZPTE | 1.18+ | `src/Engines/ZpteEngine.php` |
+| ZPTE | 1.19+ | `src/Engines/ZpteEngine.php` |
 | Twig | 3.31.1 | `src/Engines/TwigEngine.php` |
 | Smarty | 5.9.1 | `src/Engines/SmartyEngine.php` |
 | Blade (illuminate/view) | 13.45.0 | `src/Engines/BladeEngine.php` |
@@ -235,7 +235,7 @@ English（页内上方英文档）：README.md
 
 | 引擎 | 测试时版本 | 适配器 |
 |---|---|---|
-| ZPTE | 1.18+ | `src/Engines/ZpteEngine.php` |
+| ZPTE | 1.19+ | `src/Engines/ZpteEngine.php` |
 | Twig | 3.31.1 | `src/Engines/TwigEngine.php` |
 | Smarty | 5.9.1 | `src/Engines/SmartyEngine.php` |
 | Blade（illuminate/view） | 13.45.0 | `src/Engines/BladeEngine.php` |
