@@ -229,7 +229,7 @@ MIT — see [LICENSE](LICENSE).
 （Twig / Smarty / Blade）而生，且设计为可扩展：给你的引擎写一个适配器，
 就能跑同样的场景。
 
-英文文档：[README.md](README.md)
+English（页内上方英文档）：README.md
 
 ## 被测引擎
 
@@ -257,7 +257,7 @@ md5）。只校验自己输出的基准不叫基准。
 
 ## 结果
 
-最新：[results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
+最新：[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)（English: results/2026-12-06-macos-php8.6.md）
 （macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）
 
 摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
@@ -296,9 +296,9 @@ include 型引擎面对的两种状态——稳态 vs 部署后 2 秒窗口：
 data-table / deep-nest 渲染（稳态）：ZPTE 全环境领先——data-table
 0.10-0.13ms（Twig 0.31-0.34）、deep-nest 0.14-0.17ms（Twig 0.80-0.83）。
 完整分场景 × 分环境数据见
-[results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)。
+[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)（English: results/2026-12-06-macos-php8.6.md）。
 
-解读（详见 docs/methodology.md）：
+解读（详见 docs/methodology.zh-CN.md）：
 
 - **编译：全场景 × 全环境最快**——单遍流式 codegen（不构建 AST），
   口径为 codegen + 产物落盘，约为 Twig/Smarty 的 1/2 至 1/4；
@@ -382,8 +382,8 @@ setAutoEscape），在 `bin/bench.php` 注册，运行。隔离、预热、中�
 
 ## 口径契约（简版）
 
-完整论证：[docs/methodology.md](docs/methodology.md)——我们在自己的
-数字上抓到并修正的测量陷阱：[docs/lessons.md](docs/lessons.md)
+完整论证：docs/methodology.zh-CN.md——我们在自己的
+数字上抓到并修正的测量陷阱：docs/lessons.zh-CN.md
 
 1. **编译** = 冷缓存、纯编译（结构校验 + codegen），计时。salt 注入
    模板源防止轮间残留产物假命中。ZPTE 此口径不含其生产入口的
