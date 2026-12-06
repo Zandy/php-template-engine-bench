@@ -44,6 +44,7 @@ final class BenchRunner
         $outBytes = 0;
         $outMd5 = '';
 
+        // ── 编译口径：N 轮冷编译（每轮清缓存 + salt 新内容强制重编译）──
         for ($r = 0; $r < $rounds; ++$r) {
             $engine->clearCompiledArtifacts(); // cold-compile scope only
 
@@ -55,10 +56,16 @@ final class BenchRunner
             $engine->compile($tpl, 'r' . $r);
             $compileMs[] = (microtime(true) - $t0) * 1000;
             $peakKB = max($peakKB, (memory_get_peak_usage(true) - $peakBefore) / 1024);
+        }
 
-            // Untimed: restore the compiled artifact for the render scope.
-            $engine->persistArtifact($tpl);
-
+        // ── 渲染口径：一次落盘后 N 次稳态渲染（生产形态）──
+        // 关键：产物只写一次，渲染轮不重写——include 型引擎（ZPTE/Blade）
+        // 在 opcache 可用的环境（FPM）下，首轮渲染后产物字节码被缓存，
+        // 后续轮次命中缓存（生产稳态）；opcache 不可用的环境（CLI）下
+        // 每轮仍重编译（CLI 的真实行为）。此前每轮重写产物（新 mtime）
+        // 使 opcache 验证失效，渲染口径对 include 型引擎系统性失真。
+        $engine->persistArtifact($tpl);
+        for ($r = 0; $r < $rounds; ++$r) {
             $t0 = microtime(true);
             $out = $engine->render($data);
             $renderMs[] = (microtime(true) - $t0) * 1000;
