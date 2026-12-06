@@ -53,11 +53,20 @@ function ptb_which(string $name, array $candidates): ?string
 }
 
 $PHP_FPM = ptb_which('php-fpm', array('/opt/homebrew/sbin/php-fpm', '/usr/sbin/php-fpm', '/usr/local/sbin/php-fpm'));
-$HTTPD = ptb_which('httpd', array('/usr/sbin/httpd', '/usr/local/bin/httpd', '/opt/homebrew/bin/httpd'));
-// mod_proxy_fcgi：macOS 在 /usr/libexec/apache2，其他布局由 httpd -M 探测
+$HTTPD = ptb_which('httpd', array('/usr/sbin/httpd', '/usr/local/bin/httpd', '/opt/homebrew/bin/httpd'))
+    ?? ptb_which('apache2', array('/usr/sbin/apache2', '/usr/local/bin/apache2'));
+// Apache 模块目录：macOS /usr/libexec/apache2，Debian/Ubuntu /usr/lib/apache2/modules
+$APACHE_MODULES = null;
+foreach (array('/usr/libexec/apache2', '/usr/lib/apache2/modules', '/usr/local/libexec/apache2') as $mdir) {
+    if (is_file($mdir . '/mod_proxy_fcgi.so')) {
+        $APACHE_MODULES = $mdir;
+        break;
+    }
+}
+// mod_proxy_fcgi：模块文件存在，或 httpd -M 已加载（静态编译）
 $FCGI_OK = false;
 if ($HTTPD !== null) {
-    if (is_file('/usr/libexec/apache2/mod_proxy_fcgi.so')) {
+    if ($APACHE_MODULES !== null) {
         $FCGI_OK = true;
     } else {
         $mods = (string) @shell_exec(escapeshellarg($HTTPD) . ' -M 2>/dev/null');
@@ -114,7 +123,7 @@ function runCli(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
 /** 运行 FPM 环境（起 php-fpm + httpd，逐引擎 curl，收尾），返回同构 */
 function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROOT, string $WORK): array
 {
-    global $PHP_FPM, $HTTPD;
+    global $PHP_FPM, $HTTPD, $APACHE_MODULES;
     $fpmConf = $WORK . '/php-fpm.conf';
     $httpdConf = $WORK . '/httpd.conf';
     $fpmPort = 9099;
@@ -130,17 +139,26 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
         . "pm.max_children = 1\n"
         . "env[PTB_ZPTE_PATH] = " . (getenv('PTB_ZPTE_PATH') ?: '') . "\n");
 
+    // 可移植 LoadModule（macOS /usr/libexec/apache2 vs Debian /usr/lib/apache2/modules）。
+    // Debian 部分模块（unixd 等）编译内建不可 LoadModule——经 `$HTTPD -l`
+    // 探测内建清单并跳过，否则配置报错
+    $modDir = $APACHE_MODULES ?: '/usr/libexec/apache2';
+    // `apache2 -l` 输出为换行分隔——归一化为空格再匹配，否则内建检测失效
+    //（unixd 等内建模块被误 LoadModule 导致配置失败、httpd 起不来）
+    $builtIn = ' ' . preg_replace('/\s+/', ' ', trim((string) @shell_exec(escapeshellarg($HTTPD) . ' -l 2>/dev/null'))) . ' ';
+    $loadModules = '';
+    foreach (array('mpm_prefork', 'authz_core', 'unixd', 'log_config', 'mime', 'dir', 'proxy', 'proxy_fcgi') as $mod) {
+        if (strpos($builtIn, ' mod_' . $mod . '.c ') === false) {
+            $loadModules .= "LoadModule {$mod}_module {$modDir}/mod_{$mod}.so\n";
+        }
+    }
     file_put_contents($httpdConf, "ServerRoot {$WORK}\n"
         . "Listen 127.0.0.1:{$httpdPort}\n"
         . "ServerName 127.0.0.1\n"
-        . "LoadModule mpm_prefork_module /usr/libexec/apache2/mod_mpm_prefork.so\n"
-        . "LoadModule authz_core_module /usr/libexec/apache2/mod_authz_core.so\n"
-        . "LoadModule unixd_module /usr/libexec/apache2/mod_unixd.so\n"
-        . "LoadModule log_config_module /usr/libexec/apache2/mod_log_config.so\n"
-        . "LoadModule mime_module /usr/libexec/apache2/mod_mime.so\n"
-        . "LoadModule dir_module /usr/libexec/apache2/mod_dir.so\n"
-        . "LoadModule proxy_module /usr/libexec/apache2/mod_proxy.so\n"
-        . "LoadModule proxy_fcgi_module /usr/libexec/apache2/mod_proxy_fcgi.so\n"
+        . $loadModules
+        // Debian 自定义 ServerRoot 下 mod_mime 需显式 TypesConfig
+        //（macOS 自带 Apache 不需要）
+        . (is_file('/etc/mime.types') ? "TypesConfig /etc/mime.types\n" : '')
         . "PidFile {$WORK}/httpd.pid\n"
         . "ErrorLog {$WORK}/httpd-error.log\n"
         . "LogLevel warn\n"
@@ -151,6 +169,8 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
 
     // 启动 php-fpm（后台）
     $fpmCmd = escapeshellarg($PHP_FPM) . ' -y ' . escapeshellarg($fpmConf)
+        // Docker 容器以 root 运行——php-fpm 需显式允许（非 root 环境此参数为空操作）
+        . ' --allow-to-run-as-root'
         . ' -d opcache.enable=' . $opc
         . ' -d opcache.memory_consumption=256'
         // 同 CLI：渲染口径模拟生产 aged-artifact 缓存态（出保护窗）
@@ -158,7 +178,8 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
         . ' > /dev/null 2>&1 & echo $!';
     $fpmPid = (int) shell_exec($fpmCmd);
     // 启动 httpd
-    shell_exec(escapeshellarg($HTTPD) . ' -f ' . escapeshellarg($httpdConf) . ' -k start 2>/dev/null');
+    // 启动 httpd（stderr 落日志便于排障——容器/权限问题可见）
+    shell_exec(escapeshellarg($HTTPD) . ' -f ' . escapeshellarg($httpdConf) . ' -k start > ' . escapeshellarg($WORK . '/httpd-start.log') . ' 2>&1');
 
     // 等待就绪（探测引擎清单端点）
     $ready = false;
@@ -188,9 +209,10 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
     }
 
     // 收尾
+    // 收尾（用 shell kill，不依赖 pcntl 扩展——官方 PHP 镜像默认无 pcntl）
     shell_exec(escapeshellarg($HTTPD) . ' -f ' . escapeshellarg($httpdConf) . ' -k stop 2>/dev/null');
     if ($fpmPid > 0) {
-        posix_kill($fpmPid, SIGTERM);
+        shell_exec('kill ' . $fpmPid . ' 2>/dev/null');
     }
     // 等待端口释放（下一环境复用同端口，残留会导致 bind 失败）
     for ($i = 0; $i < 50; $i++) {
@@ -208,7 +230,7 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
         usleep(100000);
     }
     if ($fpmPid > 0) {
-        @posix_kill($fpmPid, SIGKILL);
+        shell_exec('kill -9 ' . $fpmPid . ' 2>/dev/null');
     }
     return $result;
 }

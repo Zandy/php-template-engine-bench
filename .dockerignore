@@ -1,0 +1,8 @@
+.git
+vendor
+results
+docker-compose.yml
+Dockerfile
+.dockerignore
+*.md
+!README.md

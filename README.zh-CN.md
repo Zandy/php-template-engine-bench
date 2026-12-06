@@ -78,6 +78,21 @@ text-page 渲染 0.07-0.08ms，约为 Twig（0.21ms）的 1/2.4。
 
 ## 复现
 
+### Docker（一条命令，零配置）
+
+```bash
+git clone <bench-repo> && cd php-template-engine-bench
+ZPTE_PATH=/path/to/php-template-engine docker compose run --rm bench
+```
+
+镜像内含 PHP CLI + php-fpm + Apache（mod_proxy_fcgi）+ opcache +
+composer——完整 6 环境矩阵在单个容器内运行（FPM 环境在容器内
+127.0.0.1 自编排，无需额外服务）。`ZPTE_PATH` 指向含四形态支持的
+ZPTE 源码（quote/native 为开发分支特性），默认取相邻 worktree。
+构建参数：`PHP_VERSION`（默认 8.5）。
+
+### 手动
+
 **前置依赖**：PHP CLI ≥ 8.1（含 opcache 扩展）。FPM 环境另需
 `php-fpm` 与带 `mod_proxy_fcgi` 的 Apache `httpd`（自动探测；缺失时
 自动跳过 FPM 环境并提示——CLI 环境照常运行）。

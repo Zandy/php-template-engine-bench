@@ -45,6 +45,10 @@ final class BenchRunner
         $outMd5 = '';
 
         // ── 编译口径：N 轮冷编译（每轮清缓存 + salt 新内容强制重编译）──
+        // 运行级唯一盐：FPM 持久 worker 中 PHP 类定义跨请求/跨轮驻留——
+        // 固定盐（r0-r8）会让第二次运行命中已定义类（class_exists 短路，
+        // 编译测量假 0）。盐含运行唯一成分，每轮强制真重编译
+        $runSalt = substr(md5(uniqid('', true)), 0, 8);
         for ($r = 0; $r < $rounds; ++$r) {
             $engine->clearCompiledArtifacts(); // cold-compile scope only
 
@@ -53,7 +57,7 @@ final class BenchRunner
             // whether compile raised it — NOT absolute memory usage.
             $peakBefore = memory_get_peak_usage(true);
             $t0 = microtime(true);
-            $engine->compile($tpl, 'r' . $r);
+            $engine->compile($tpl, 'r' . $r . '_' . $runSalt);
             $compileMs[] = (microtime(true) - $t0) * 1000;
             $peakKB = max($peakKB, (memory_get_peak_usage(true) - $peakBefore) / 1024);
         }
