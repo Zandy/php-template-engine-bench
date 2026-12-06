@@ -113,6 +113,16 @@ composer——完整 6 环境矩阵在单个容器内运行（FPM 环境在容�
 ZPTE 源码（quote/native 为开发分支特性），默认取相邻 worktree。
 构建参数：`PHP_VERSION`（默认 8.5）。
 
+**PHP 版本支持（OrbStack 实测，cli-on-prot0 / fpm-on-prot0 全通）**：
+
+| PHP 版本 | 构建 | 运行 | 编译 ms | 渲染 ms |
+|---|---|---|---|---|
+| 8.6 | ✓ | ✓ CLI+FPM | 3.7-4.8 | 0.09-0.11 |
+| 8.5 | ✓ | ✓ CLI+FPM | 3.6-4.8 | 0.09-0.19 |
+| 8.4 | ✓ | ✓ CLI | 3.5-4.6 | 0.08-0.11 |
+| 8.3 | ✗ | ✗ | composer.lock 内 symfony 8.2 需 ≥8.4.1（锁不兼容） |
+| 8.1-8.2 | ✗ | ✗ | 同上（需以 platform php=8.1 重生成锁才可支持） |
+
 ### 手动
 
 **前置依赖**：PHP CLI ≥ 8.1（含 opcache 扩展）。FPM 环境另需

@@ -126,6 +126,16 @@ points to a ZPTE source checkout with four-form support (the quote/native
 forms are dev-branch features); it defaults to a sibling worktree. Build
 args: `PHP_VERSION` (default 8.5).
 
+**PHP version support (tested on OrbStack, cli-on-prot0 / fpm-on-prot0 all pass)**:
+
+| PHP | Build | Run | compile ms | render ms |
+|---|---|---|---|---|
+| 8.6 | ✓ | ✓ CLI+FPM | 3.7-4.8 | 0.09-0.11 |
+| 8.5 | ✓ | ✓ CLI+FPM | 3.6-4.8 | 0.09-0.19 |
+| 8.4 | ✓ | ✓ CLI | 3.5-4.6 | 0.08-0.11 |
+| 8.3 | ✗ | ✗ | composer.lock pins symfony 8.2 which needs ≥8.4.1 (lock incompatible) |
+| 8.1-8.2 | ✗ | ✗ | same — requires lock regeneration with platform php=8.1 |
+
 ### Manual
 
 **Prerequisites**: PHP CLI ≥ 8.1 with the opcache extension. The FPM
