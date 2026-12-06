@@ -1,4 +1,4 @@
-[中文](README.zh-CN.md) | [English](README.md)
+中文 | [English](README.md)
 
 # PHP Template Engine Bench（中文版）
 
