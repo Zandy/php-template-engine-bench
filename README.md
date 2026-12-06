@@ -1,4 +1,4 @@
-English | [中文](#php-template-engine-bench中文版)（页内下方中文版）
+English | [中文](#php-template-engine-bench中文版)
 
 # PHP Template Engine Bench
 
@@ -225,7 +225,7 @@ MIT — see [LICENSE](LICENSE).
 
 ---
 
-[English](#php-template-engine-bench) (doc above) | 中文（本节）
+[English](#php-template-engine-bench) | 中文
 
 
 # PHP Template Engine Bench（中文版）
