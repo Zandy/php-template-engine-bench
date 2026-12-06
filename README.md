@@ -59,6 +59,30 @@ compile and render** — text-page render 0.07-0.08ms is ~2.4× faster than
 Twig (0.21ms). ZPTE runs in four product-syntax forms (heredoc = default,
 nowdoc, quote, native) rendering byte-identical output.
 
+### Full environment matrix (text-page render, ms)
+
+The two states every include-based engine faces — steady state vs the
+2-second post-deploy window:
+
+| Environment | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+|---|---|---|---|---|---|---|---|
+| cli-opcache-off | 0.87 | 0.66 | 0.46 | 0.40 | 0.20 | 0.29 | 1.46 |
+| **cli-on-prot0**（steady） | **0.07** | **0.07** | **0.08** | **0.07** | 0.24 | 0.31 | 0.84 |
+| cli-on-prot2（window） | 0.91 | 0.66 | 0.42 | 0.38 | 0.21 | 0.28 | 1.44 |
+| fpm-opcache-off | 0.84 | 0.66 | 0.47 | 0.40 | 0.20 | 0.29 | 1.50 |
+| **fpm-on-prot0**（steady） | **0.08** | **0.08** | **0.08** | **0.08** | 0.22 | 0.27 | 0.86 |
+| fpm-on-prot2（window） | 0.88 | 0.64 | 0.44 | 0.40 | 0.24 | 0.27 | 1.47 |
+
+Read: in the steady state (`*-on-prot0`, >99.9% of production time) ZPTE
+wins ~2.5×; in the 2s protection window (`*-on-prot2`) or with opcache off,
+include-based engines re-compile per render and trail Twig (whose compiled
+class persists in memory) — a brief deploy window, not the norm.
+
+data-table / deep-nest renders (steady state): ZPTE leads in every
+environment — data-table 0.10-0.13ms (Twig 0.31-0.34), deep-nest
+0.14-0.17ms (Twig 0.80-0.83). Full per-scenario × per-environment numbers
+in [results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md).
+
 **Correction**: an earlier revision of this benchmark showed ZPTE *losing*
 text-page (0.38ms) — that was a measurement artifact of
 `opcache.file_update_protection` (2s), which recompiled the freshly-written
@@ -247,6 +271,28 @@ md5）。只校验自己输出的基准不叫基准。
 
 **opcache 开启（生产常态）时，ZPTE 编译与渲染全部场景第一**——
 text-page 渲染 0.07-0.08ms，约为 Twig（0.21ms）的 1/2.4。
+
+### 完整环境矩阵（text-page 渲染，ms）
+
+include 型引擎面对的两种状态——稳态 vs 部署后 2 秒窗口：
+
+| 环境 | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+|---|---|---|---|---|---|---|---|
+| cli-opcache-off | 0.87 | 0.66 | 0.46 | 0.40 | 0.20 | 0.29 | 1.46 |
+| **cli-on-prot0**（稳态） | **0.07** | **0.07** | **0.08** | **0.07** | 0.24 | 0.31 | 0.84 |
+| cli-on-prot2（窗内） | 0.91 | 0.66 | 0.42 | 0.38 | 0.21 | 0.28 | 1.44 |
+| fpm-opcache-off | 0.84 | 0.66 | 0.47 | 0.40 | 0.20 | 0.29 | 1.50 |
+| **fpm-on-prot0**（稳态） | **0.08** | **0.08** | **0.08** | **0.08** | 0.22 | 0.27 | 0.86 |
+| fpm-on-prot2（窗内） | 0.88 | 0.64 | 0.44 | 0.40 | 0.24 | 0.27 | 1.47 |
+
+读法：稳态（`*-on-prot0`，占生产 99.9% 时间）ZPTE 胜约 2.5 倍；
+窗内（`*-on-prot2`）或 opcache 关时 include 型引擎每渲染重编译、
+落后 Twig（其编译类驻留内存）——短暂部署窗口，非稳态。
+
+data-table / deep-nest 渲染（稳态）：ZPTE 全环境领先——data-table
+0.10-0.13ms（Twig 0.31-0.34）、deep-nest 0.14-0.17ms（Twig 0.80-0.83）。
+完整分场景 × 分环境数据见
+[results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)。
 
 **更正**：本基准此前版本显示 ZPTE text-page **落败**（0.38ms）——那是
 `opcache.file_update_protection`（2 秒）造成的测量假象：保护窗内新写的

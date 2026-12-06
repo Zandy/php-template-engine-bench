@@ -2,15 +2,16 @@
 #
 # 引擎源码经卷挂载（四形态为开发版特性）：
 #   ZPTE_PATH=/path/to/php-template-engine docker compose run --rm bench
-# 默认取本仓库的 worktree（含四形态 + FPM lint 修复）。
+# 默认取相邻目录的 php-template-engine 检出（两仓库并排克隆即可）。
 services:
   bench:
     build: .
     environment:
       PTB_ZPTE_PATH: /zpte/Template.php
     volumes:
-      # ZPTE 引擎源码（含四形态产物语法的开发版）——只读挂载
-      - ${ZPTE_PATH:-/private/var/www/zandy-worktrees/p3}:/zpte:ro
+      # ZPTE 引擎源码（含四形态产物语法）——只读挂载。默认取相邻目录的
+      # php-template-engine 检出（两仓库并排克隆即可）；也可用 ZPTE_PATH 指定
+      - ${ZPTE_PATH:-../php-template-engine}:/zpte:ro
       # 结果目录可写（如需把结果写回宿主 results/）
       - ./results:/app/results
     # FPM 环境在容器内自起 php-fpm + httpd（127.0.0.1），无需额外服务/端口
