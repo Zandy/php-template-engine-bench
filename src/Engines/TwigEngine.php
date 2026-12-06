@@ -22,6 +22,7 @@ final class TwigEngine implements EngineAdapter
     private string $cacheDir = '';
     private bool $autoEscape = true;
     private ArrayLoader $loader;
+    private string $tplName = 'bench.twig';
     private bool $reuseEnvironment = false;
     private ?Environment $sharedEnv = null;
 
@@ -33,6 +34,7 @@ final class TwigEngine implements EngineAdapter
     public function __construct(bool $reuseEnvironment = false)
     {
         $this->reuseEnvironment = $reuseEnvironment;
+        $this->tplName = $reuseEnvironment ? 'bench-reused.twig' : 'bench.twig'; // 变体隔离模板名——FPM 单 worker 跨请求/引擎共享 PHP 类定义，同名模板会让后跑引擎命中先跑引擎的编译类（编译测量被污染）
     }
 
     public function name(): string
@@ -55,7 +57,7 @@ final class TwigEngine implements EngineAdapter
         $pid = getmypid();
         $this->cacheDir = sys_get_temp_dir() . "/ptb_twig_cache_{$pid}/";
         @mkdir($this->cacheDir, 0777, true);
-        $this->loader = new ArrayLoader(array('bench.twig' => ''));
+        $this->loader = new ArrayLoader(array($this->tplName => ''));
     }
 
     private function newEnvironment(): Environment
@@ -70,11 +72,11 @@ final class TwigEngine implements EngineAdapter
 
     public function prepare(string $tpl): void
     {
-        $this->loader->setTemplate('bench.twig', $tpl);
+        $this->loader->setTemplate($this->tplName, $tpl);
         // 场景切换：共享 Environment 按模板名缓存编译类——必须失效重建，
         // 否则跨场景复用到旧模板（输出错位）
         $this->sharedEnv = null;
-        $this->newEnvironment()->load('bench.twig');
+        $this->newEnvironment()->load($this->tplName);
     }
 
     public function compile(string $tpl, string $salt): void
@@ -83,8 +85,8 @@ final class TwigEngine implements EngineAdapter
         // 注意：不重置 sharedEnv——渲染稳态依赖跨轮复用同一 Environment
         //（其内存编译类缓存使渲染轮零构建零重编译；盐注释被 Twig 剥离，
         // 各轮输出逐字节一致）。场景切换由 prepare() 重置
-        $this->loader->setTemplate('bench.twig', $tpl . '{# ' . $salt . ' #}');
-        $this->newEnvironment()->load('bench.twig');
+        $this->loader->setTemplate($this->tplName, $tpl . '{# ' . $salt . ' #}');
+        $this->newEnvironment()->load($this->tplName);
     }
 
     public function render(array $data): string
@@ -94,9 +96,9 @@ final class TwigEngine implements EngineAdapter
             if ($this->sharedEnv === null) {
                 $this->sharedEnv = $this->newEnvironment();
             }
-            return $this->sharedEnv->render('bench.twig', $data);
+            return $this->sharedEnv->render($this->tplName, $data);
         }
-        return $this->newEnvironment()->render('bench.twig', $data);
+        return $this->newEnvironment()->render($this->tplName, $data);
     }
 
     public function translateSynthetic(string $zpteTemplate): string

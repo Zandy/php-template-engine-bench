@@ -146,6 +146,46 @@ defects, both from assumptions rather than measurement:
    渲染差距是渲染路径本身（yield 流式 vs echo-into-ob），不是框架
    开销。此前注记系误判，已在 README 与结果文档更正。
 
+## Lesson 5 — file_update_protection 窗口：text-page「落败」全是假象（2026-12-06）
+
+**EN**: The benchmark once showed ZPTE *losing* text-page render to Twig
+(0.38ms vs 0.24ms), published with an "architectural (yield vs echo)"
+rationalization. Layer-by-layer instrumentation revealed the real cause:
+
+- `opcache.file_update_protection` (default **2 seconds**) prevents
+  opcache from caching files written within the window. The bench
+  compiled the artifact and rendered it *inside* the window, so **every
+  render re-compiled the 208KB artifact (~0.3ms)**;
+- Production compiles once and renders for hours/days — the artifact is
+  long past the window and cached, so the real render is **~0.07ms**;
+- Twig is immune: its compiled class is loaded once and stays in memory
+  (no per-render include), so the window never bites it;
+- Proof: with `file_update_protection=0` (simulating the aged-artifact
+  production state), ZPTE text-page render drops 0.34 → **0.07ms** —
+  **2.4× faster than Twig**, reversing the published conclusion.
+
+The "yield vs echo architectural gap" explanation was wrong — ZPTE's echo
+execution (0.07ms isolated) is actually *faster* than Twig's yield+concat.
+
+**中文**：基准曾显示 ZPTE text-page 渲染**落败** Twig（0.38 vs 0.24ms），
+并附会了「yield vs echo 架构差」的解释。逐层插桩后真相是：
+
+- `opcache.file_update_protection`（默认 **2 秒**）不缓存窗口内新写的
+  文件——基准在窗内「编译产物 + 立即渲染」，**每次渲染都重新编译
+  208KB 产物（~0.3ms）**；
+- 生产环境编译一次、长期渲染，产物早已出窗被缓存，真实渲染
+  **~0.07ms**；
+- Twig 免疫：编译类加载一次驻留内存（不每渲染 include），窗口咬不到它；
+- 证据：`file_update_protection=0`（模拟生产出窗稳态）后 ZPTE
+  text-page 渲染 0.34 → **0.07ms**，**2.4 倍反超 Twig**，推翻原结论。
+
+「yield vs echo 架构差」的解释是错的——ZPTE 的 echo 执行（隔离实测
+0.07ms）其实比 Twig 的 yield+拼接更快。
+
+**教训**：涉及 opcache 的基准必须声明并控制 `file_update_protection`
+窗口——「编译+立即渲染」的基准形态天然落在窗内，对 include 型引擎
+系统性失真。
+
 ## Meta-lesson / 总教训
 
 Every benchmark scope must answer one question before a number is

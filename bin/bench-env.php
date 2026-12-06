@@ -102,6 +102,8 @@ function runFpm(string $opc, int $sizeKB, int $rounds, string $ROOT, string $WOR
     $fpmCmd = '/opt/homebrew/sbin/php-fpm -y ' . escapeshellarg($fpmConf)
         . ' -d opcache.enable=' . $opc
         . ' -d opcache.memory_consumption=256'
+        // 同 CLI：渲染口径模拟生产 aged-artifact 缓存态（出保护窗）
+        . ' -d opcache.file_update_protection=0'
         . ' > /dev/null 2>&1 & echo $!';
     $fpmPid = (int) shell_exec($fpmCmd);
     // 启动 httpd

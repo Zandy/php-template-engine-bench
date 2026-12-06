@@ -40,40 +40,47 @@ its own output is not a benchmark.
 ## Results
 
 Latest: [results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
-(macOS Apple Silicon, PHP 8.6.0 CLI + OPcache, 2026-12-06)
+(macOS Apple Silicon, PHP 8.6.0, **environment matrix: CLI±opcache ×
+FPM±opcache**, 2026-12-06)
 
-Summary (200KB × 9 rounds, median, ms). ZPTE runs in four product-syntax
-forms (heredoc = default/BC, nowdoc, quote, native) — all four render
-byte-identical output. Twig-reused (persistent Environment) is a control
-row proving framework-construction cost is negligible:
+Headline (200KB × 9 rounds, median, ms; opcache ON = production norm):
 
-| Scenario | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Twig-reused | Smarty | Blade |
-|---|---|---|---|---|---|---|---|---|
-| text-page (compile) | **4.11** | 4.14 | 4.91 | 5.62 | 11.46 | 11.42 | 12.20 | 5.73 |
-| text-page (render) | 0.91 | 0.63 | 0.45 | **0.38** | 0.25 | 0.24 | 0.27 | 7.17 |
-| data-table (compile) | 0.17 | 0.17 | **0.16** | 0.16 | 0.66 | 0.70 | 0.75 | 0.30 |
-| data-table (render) | 0.14 | 0.13 | **0.12** | 0.14 | 0.29 | 0.28 | 0.20 | 0.54 |
-| deep-nest (compile) | 0.17 | 0.17 | 0.16 | **0.14** | 0.61 | 0.60 | 1.22 | 0.30 |
-| deep-nest (render) | 0.21 | 0.22 | 0.20 | **0.20** | 0.78 | 0.78 | 0.70 | 1.83 |
+| Scenario (opcache on) | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+|---|---|---|---|---|---|---|---|
+| text-page (render) | **0.07** | **0.07** | **0.07** | **0.08** | 0.21 | 0.25 | 0.82 |
+| text-page (compile) | **4.10** | 4.10 | 4.92 | 5.68 | 12.75 | 12.86 | 5.55 |
+| data-table (render) | **0.10** | **0.10** | **0.10** | **0.10** | 0.33 | 0.21 | 0.21 |
+| data-table (compile) | **0.17** | 0.15 | 0.15 | 0.15 | 0.81 | 0.79 | 0.28 |
+| deep-nest (render) | 0.15 | 0.15 | 0.15 | **0.14** | 0.83 | 0.69 | 0.23 |
+| deep-nest (compile) | **0.14** | 0.14 | 0.12 | 0.14 | 0.75 | 1.26 | 0.30 |
+
+**With opcache on (the production norm), ZPTE wins every scenario in both
+compile and render** — text-page render 0.07-0.08ms is ~2.4× faster than
+Twig (0.21ms). ZPTE runs in four product-syntax forms (heredoc = default,
+nowdoc, quote, native) rendering byte-identical output.
+
+**Correction**: an earlier revision of this benchmark showed ZPTE *losing*
+text-page (0.38ms) — that was a measurement artifact of
+`opcache.file_update_protection` (2s), which recompiled the freshly-written
+artifact on every render inside the protection window. Production artifacts
+are aged past the window and cached, so the real render is ~0.07ms. The
+environment matrix (CLI/FPM × opcache on/off) now documents this explicitly.
+Details in docs/lessons.md (Lesson 5).
 
 Interpretation (details in docs/methodology.md):
 
-- **Compile: ZPTE fastest in every scenario, in all four forms** —
-  single-pass streaming codegen (no AST construction), measured as
-  codegen **plus artifact persist** (this round's methodology fix —
-  ZPTE previously excluded the write): heredoc/nowdoc lightest ~4.1ms,
-  native heaviest ~5.6ms on text-page, still 2× faster than Twig;
-- **Render: mixed and scenario-dependent** — deep nesting and data
-  tables: all four ZPTE forms sweep the top ranks (flat compiled
-  artifact, zero runtime chain); very large static-heavy pages:
-  Twig/Smarty lead — and this is **architectural** (yield-streaming
-  vs echo-into-ob), NOT framework overhead: the Twig-reused control
-  row (persistent Environment) renders identically to fresh-Environment
-  Twig (0.24 vs 0.25ms), and Environment construction measures just
-  0.003ms — an earlier note claiming ~0.1ms framework cost was wrong
-  and is corrected here;
-- **Blade renders slowest in most scenarios** — its CompilerEngine
-  stats the compiled file on every render.
+- **Compile: ZPTE fastest in every scenario and every environment** —
+  single-pass streaming codegen (no AST), measured as codegen + artifact
+  persist, ~2-4× faster than Twig/Smarty;
+- **Render with opcache on (production norm): ZPTE sweeps all three
+  scenarios** — text-page 0.07-0.08ms (~2.4× faster than Twig), data-table
+  and deep-nest also lead. The artifact's echo execution (~0.07ms
+  isolated) is fundamentally faster than Twig's yield+concat path;
+- **Render with opcache off: ZPTE recompiles per render (0.34-0.84ms) and
+  trails Twig** — but opcache-off is not production-realistic for
+  include-based engines; the split is documented, not hidden;
+- **Blade renders slowest in most scenarios** — per-render compiled-file
+  stat + include overhead.
 
 We deliberately publish the scenario where a competitor wins. A benchmark
 where the author's engine wins everything looks rigged; per-scenario
@@ -182,31 +189,38 @@ md5）。只校验自己输出的基准不叫基准。
 最新：[results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
 （macOS Apple Silicon、PHP 8.6.0 CLI + OPcache、2026-12-06）
 
-摘要（200KB × 9 轮中位数，单位 ms）。ZPTE 以四产物语法形态参测
-（heredoc=默认/BC、nowdoc、quote、native）——四形态渲染输出逐字节一致。
-Twig-reused（复用 Environment）为对照行，证明框架构建成本可忽略：
+摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
+四产物语法形态参测（heredoc=默认/BC、nowdoc、quote、native），四形态
+渲染输出逐字节一致：
 
-| 场景 | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Twig-reused | Smarty | Blade |
-|---|---|---|---|---|---|---|---|---|
-| text-page（编译） | **4.11** | 4.14 | 4.91 | 5.62 | 11.46 | 11.42 | 12.20 | 5.73 |
-| text-page（渲染） | 0.91 | 0.63 | 0.45 | **0.38** | 0.25 | 0.24 | 0.27 | 7.17 |
-| data-table（编译） | 0.17 | 0.17 | **0.16** | 0.16 | 0.66 | 0.70 | 0.75 | 0.30 |
-| data-table（渲染） | 0.14 | 0.13 | **0.12** | 0.14 | 0.29 | 0.28 | 0.20 | 0.54 |
-| deep-nest（编译） | 0.17 | 0.17 | 0.16 | **0.14** | 0.61 | 0.60 | 1.22 | 0.30 |
-| deep-nest（渲染） | 0.21 | 0.22 | 0.20 | **0.20** | 0.78 | 0.78 | 0.70 | 1.83 |
+| 场景（opcache 开启） | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+|---|---|---|---|---|---|---|---|
+| text-page（渲染） | **0.07** | **0.07** | **0.07** | **0.08** | 0.21 | 0.25 | 0.82 |
+| text-page（编译） | **4.10** | 4.10 | 4.92 | 5.68 | 12.75 | 12.86 | 5.55 |
+| data-table（渲染） | **0.10** | **0.10** | **0.10** | **0.10** | 0.33 | 0.21 | 0.21 |
+| data-table（编译） | **0.17** | 0.15 | 0.15 | 0.15 | 0.81 | 0.79 | 0.28 |
+| deep-nest（渲染） | 0.15 | 0.15 | 0.15 | **0.14** | 0.83 | 0.69 | 0.23 |
+| deep-nest（编译） | **0.14** | 0.14 | 0.12 | 0.14 | 0.75 | 1.26 | 0.30 |
+
+**opcache 开启（生产常态）时，ZPTE 编译与渲染全部场景第一**——
+text-page 渲染 0.07-0.08ms，约为 Twig（0.21ms）的 1/2.4。
+
+**更正**：本基准此前版本显示 ZPTE text-page **落败**（0.38ms）——那是
+`opcache.file_update_protection`（2 秒）造成的测量假象：保护窗内新写的
+产物每次渲染被重新编译；生产产物早已出窗被缓存，真实渲染 ~0.07ms。
+环境矩阵（CLI/FPM × opcache 开关）已将此显式记录（docs/lessons.md
+第 5 课）。
 
 解读（详见 docs/methodology.md）：
 
-- **编译：三场景 × 四形态全部最快**——单遍流式 codegen（不构建 AST），
-  口径为 codegen **+ 产物落盘**（本轮方法论修正——此前 ZPTE 漏计落盘）：
-  heredoc/nowdoc 最轻 ~4.1ms，native 最重 ~5.6ms 仍 2 倍快于 Twig；
-- **渲染：分场景互有胜负**——深嵌套与数据表格 ZPTE 四形态包揽前列
-  （编译期平坦产物、opcode 命中后零运行时链路）；大体积静态文本页
-  Twig/Smarty 领先——且这是**架构差**（yield 流式 vs echo-into-ob），
-  **不是框架开销**：Twig-reused 对照行（复用 Environment）渲染与新建
-  完全相同（0.24 vs 0.25ms），Environment 构建实测仅 0.003ms——此前
-  「~0.1ms 框架成本」注记系误判，特此更正；
-- **Blade 三场景渲染均最慢**——CompilerEngine 每渲染 stat 编译文件。
+- **编译：全场景 × 全环境最快**——单遍流式 codegen（不构建 AST），
+  口径为 codegen + 产物落盘，约为 Twig/Smarty 的 1/2 至 1/4；
+- **渲染（opcache 开启）：ZPTE 三场景全制霸**——text-page 0.07-0.08ms
+  （约 2.4 倍于 Twig），数据表格与深嵌套同样领先；产物 echo 执行
+  （隔离实测 0.07ms）本就快于 Twig 的 yield+拼接路径；
+- **渲染（opcache 关闭）：ZPTE 每渲染重编译（0.34-0.84ms）落后于
+  Twig**——但 opcache-off 对 include 型引擎非生产常态，差异如实列出；
+- **Blade 多数场景渲染最慢**——每渲染编译文件 stat + include 开销。
 
 我们刻意发布了竞品胜出的场景。作者引擎全赢的基准看起来像被操纵的；
 分场景结果 + 解释才是可信形态。
