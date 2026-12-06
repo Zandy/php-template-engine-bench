@@ -83,14 +83,6 @@ environment — data-table 0.10-0.13ms (Twig 0.31-0.34), deep-nest
 0.14-0.17ms (Twig 0.80-0.83). Full per-scenario × per-environment numbers
 in [results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md).
 
-**Correction**: an earlier revision of this benchmark showed ZPTE *losing*
-text-page (0.38ms) — that was a measurement artifact of
-`opcache.file_update_protection` (2s), which recompiled the freshly-written
-artifact on every render inside the protection window. Production artifacts
-are aged past the window and cached, so the real render is ~0.07ms. The
-environment matrix (CLI/FPM × opcache on/off) now documents this explicitly.
-Details in docs/lessons.md (Lesson 5).
-
 Interpretation (details in docs/methodology.md):
 
 - **Compile: ZPTE fastest in every scenario and every environment** —
@@ -305,12 +297,6 @@ data-table / deep-nest 渲染（稳态）：ZPTE 全环境领先——data-table
 0.10-0.13ms（Twig 0.31-0.34）、deep-nest 0.14-0.17ms（Twig 0.80-0.83）。
 完整分场景 × 分环境数据见
 [results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)。
-
-**更正**：本基准此前版本显示 ZPTE text-page **落败**（0.38ms）——那是
-`opcache.file_update_protection`（2 秒）造成的测量假象：保护窗内新写的
-产物每次渲染被重新编译；生产产物早已出窗被缓存，真实渲染 ~0.07ms。
-环境矩阵（CLI/FPM × opcache 开关）已将此显式记录（docs/lessons.md
-第 5 课）。
 
 解读（详见 docs/methodology.md）：
 
