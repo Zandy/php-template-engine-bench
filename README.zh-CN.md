@@ -38,7 +38,7 @@ md5）。只校验自己输出的基准不叫基准。
 ## 结果
 
 最新：[results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
-（macOS Apple Silicon、PHP 8.6.0 CLI + OPcache、2026-12-06）
+（macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）
 
 摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
 四产物语法形态参测（heredoc=默认/BC、nowdoc、quote、native），四形态
@@ -78,7 +78,7 @@ text-page 渲染 0.07-0.08ms，约为 Twig（0.21ms）的 1/2.4。
 
 ## 复现
 
-**前置依赖**：PHP CLI ≥ 8.0（含 opcache 扩展）。FPM 环境另需
+**前置依赖**：PHP CLI ≥ 8.1（含 opcache 扩展）。FPM 环境另需
 `php-fpm` 与带 `mod_proxy_fcgi` 的 Apache `httpd`（自动探测；缺失时
 自动跳过 FPM 环境并提示——CLI 环境照常运行）。
 
@@ -138,7 +138,7 @@ setAutoEscape），在 `bin/bench.php` 注册，运行。隔离、预热、中�
 
 ## 局限
 
-- 单机单环境（macOS / PHP 8.6 / OPcache 开）——数字不可外推到其他栈；
+- 单机（macOS Apple Silicon / PHP 8.6.0）+ 环境矩阵（CLI/FPM × opcache 关/开-prot0/开-prot2）——绝对数值随硬件变，*相对*结论应可复现；
 - 模板为合成形态（if/foreach/输出/静态文本 + 过滤器 + 嵌套）——
   继承/组件/i18n 场景在路线图中；
 - 渲染口径含各引擎真实每渲染框架开销（上文已注记）——刻意为之。

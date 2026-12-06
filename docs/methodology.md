@@ -42,41 +42,70 @@ Per-engine notes:
 
 ## Render（渲染）
 
-**EN**: Timed steady-state render — warm compiled artifact, stable
-artifact path, opcache enabled (production FPM always runs opcache).
-Includes each engine's real per-render production overheads:
+**EN**: Timed steady-state render — the artifact is persisted **once**,
+then rendered N rounds (medians reported). Includes each engine's real
+per-render production overheads:
 - ZPTE: the path-guard chain (directory resolution, freshness
   validation, symlink/TOCTOU defenses) — a deliberate security feature;
-- Twig: a new `Environment` per render (as our adapter and many real
-  applications do);
+- Twig: `Environment::render()` (a `Twig-reused` control row with a
+  persistent Environment proves construction cost is negligible, 0.003ms);
 - Blade: `CompilerEngine` stats the compiled file per render;
 - Smarty: `fetch()` with `compile_check=false`.
 
-**Critical pitfall (caught on our own numbers)**: do NOT salt the
-render scope. Salt changes the source content → ZPTE's artifact
-filename is content-derived → the artifact path changes every round →
-PHP's opcode cache misses every render → each "render" re-parses a
-fresh 364KB product (~1.1ms). That measured 1.74ms and made ZPTE look
-5x slower than Twig. Production reality: template content is stable,
-artifact path is stable, opcache hits — corrected render: 0.36ms,
-same league as Twig (0.32). Compile scope KEEPS the salt (it must
-prevent false compile hits).
+The render scope does NOT re-write the artifact between rounds — an
+earlier revision re-persisted per round, which (via mtime bumps) defeated
+opcache validation and made include-based engines re-compile every
+"render". Compile scope KEEPS per-round salt (it must prevent false
+compile hits); render scope keeps the artifact stable.
 
-**中文**：计时的稳态渲染——编译产物预热、产物路径稳定、opcache
-开启（生产 FPM 必开 opcache）。含各引擎真实的每渲染生产开销：
+**中文**：计时的稳态渲染——产物**只落盘一次**，随后渲染 N 轮（报中位数）。
+含各引擎真实的每渲染生产开销：
 - ZPTE：路径守护链（目录解析、新鲜度校验、符号链接/TOCTOU 防线）
   ——刻意为之的安全特性；
-- Twig：每渲染新建 `Environment`（我们的适配器与许多真实应用如此）；
+- Twig：`Environment::render()`（Twig-reused 对照行证明框架构建成本
+  可忽略，0.003ms）；
 - Blade：`CompilerEngine` 每渲染 stat 编译文件；
 - Smarty：`compile_check=false` 的 `fetch()`。
 
-**关键陷阱（在我们自己的数字上抓到）**：渲染口径绝不要注 salt。
-salt 改变源内容 → ZPTE 的产物文件名由内容哈希派生 → 产物路径逐轮
-变化 → PHP opcode 缓存逐轮 miss → 每次"渲染"都重新解析全新的
-364KB 产物（~1.1ms）。这曾测出 1.74ms，使 ZPTE 看起来比 Twig 慢
-5 倍。生产现实：模板内容稳定、产物路径稳定、opcache 命中——修正后
-渲染 0.36ms，与 Twig 同量级（0.32）。编译口径必须保留 salt（防
-编译假命中）。
+渲染口径不在轮间重写产物——旧版每轮重写（mtime 变化使 opcache 验证
+失效）让 include 型引擎每次"渲染"都在重编译。编译口径保留逐轮 salt
+（防编译假命中）；渲染口径保持产物稳定。
+
+## Environment Matrix（环境矩阵）
+
+**EN**: Every scenario runs in **six environments**, all measured (never
+extrapolated):
+
+| Env | SAPI | opcache | file_update_protection |
+|---|---|---|---|
+| cli-opcache-off | CLI | off | — |
+| cli-on-prot0 | CLI | on | 0（出窗稳态） |
+| cli-on-prot2 | CLI | on | 2（窗内，PHP 默认） |
+| fpm-opcache-off | FPM | off | — |
+| fpm-on-prot0 | FPM | on | 0 |
+| fpm-on-prot2 | FPM | on | 2 |
+
+Why: `opcache.file_update_protection` (default 2s) refuses to cache
+files written within the window. A benchmark that compiles an artifact
+and immediately renders it sits **inside** the window — include-based
+engines (ZPTE/Blade/Smarty) re-compile the artifact on every render.
+Production compiles once and renders for hours (artifact long past the
+window, cached). `prot0` simulates that aged-artifact steady state;
+`prot2` keeps the in-window reality. Twig is immune (its compiled class
+is loaded once and stays in memory). All opcache ini settings are pinned
+by the runner — results never depend on the host php.ini.
+
+FPM is served via Apache `mod_proxy_fcgi` → `php-fpm` (auto-detected;
+FPM envs are skipped with a notice when unavailable — CLI envs still run).
+
+**中文**：每个场景在**六套环境**中各实测一遍（绝不跨环境推算）：
+CLI/FPM × opcache 关 / 开-prot0 / 开-prot2。成因：
+`opcache.file_update_protection`（默认 2s）不缓存窗内新写文件——
+「编译产物 + 立即渲染」的基准形态落在窗内，include 型引擎每次渲染
+都重编译产物；生产编译一次渲染数小时（产物早出窗被缓存）。prot0
+模拟出窗稳态、prot2 保留窗内真实；Twig 因类驻留内存免疫。全部
+opcache 参数由运行器显式固定，不依赖宿主 php.ini。FPM 经 Apache
+mod_proxy_fcgi → php-fpm（自动探测，缺失时跳过 FPM 环境并提示）。
 
 ## Memory（内存）
 
