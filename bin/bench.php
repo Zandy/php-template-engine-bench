@@ -16,6 +16,15 @@ declare(strict_types=1);
  *   php bin/bench.php [sizeKB] [rounds] [--engine=Name] [--format=table|markdown]
  */
 
+// 开发版基准：PTB_ZPTE_PATH 指向本地引擎源码（仓库 Template.php）时
+// 优先加载——必须早于 vendor/autoload（引擎包的 files 自动加载会在
+// autoload 初始化时装载发行版 Template.php；此处先装载开发版，
+// builtin.php 的 class_exists 守卫随即跳过发行版）
+$ptbLocalEngine = getenv('PTB_ZPTE_PATH');
+if ($ptbLocalEngine !== false && $ptbLocalEngine !== '' && is_file($ptbLocalEngine)) {
+    require_once $ptbLocalEngine;
+}
+
 require __DIR__ . '/../vendor/autoload.php';
 
 use PhpTemplateBench\BenchRunner;
@@ -61,7 +70,11 @@ function ptb_scenarios(int $sizeKB): array
 function ptb_engines(): array
 {
     $engines = array(
-        new ZpteEngine(),
+        // ZPTE 四产物语法形态（heredoc 为默认/BC 形态，展示名 ZPTE）
+        new ZpteEngine('heredoc', 'ZPTE'),
+        new ZpteEngine('nowdoc', 'ZPTE-nowdoc'),
+        new ZpteEngine('quote', 'ZPTE-quote'),
+        new ZpteEngine('native', 'ZPTE-native'),
         new TwigEngine(),
         new SmartyEngine(),
         new BladeEngine(),

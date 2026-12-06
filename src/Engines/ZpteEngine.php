@@ -22,10 +22,22 @@ final class ZpteEngine implements EngineAdapter
 {
     private string $cacheDir = '';
     private string $tplDir = '';
+    private string $productSyntax;
+    private string $displayName;
+
+    /**
+     * @param string $productSyntax 产物语法形态（heredoc/nowdoc/quote/native）
+     * @param string $displayName 展示名（默认形态为 ZPTE，其余 ZPTE-<form>）
+     */
+    public function __construct(string $productSyntax = 'heredoc', string $displayName = 'ZPTE')
+    {
+        $this->productSyntax = $productSyntax;
+        $this->displayName = $displayName;
+    }
 
     public function name(): string
     {
-        return 'ZPTE';
+        return $this->displayName;
     }
 
     public function version(): string
@@ -41,14 +53,18 @@ final class ZpteEngine implements EngineAdapter
     public function init(): void
     {
         $pid = getmypid();
-        $this->cacheDir = sys_get_temp_dir() . "/ptb_zpte_cache_{$pid}/";
-        $this->tplDir = sys_get_temp_dir() . "/ptb_zpte_tpl_{$pid}/";
+        // 形态引擎确定性：清除 ZPTE_PRODUCT_SYNTAX 环境覆盖（env > siteConf），
+        // 保证本实例的形态由 siteConf 唯一决定
+        putenv('ZPTE_PRODUCT_SYNTAX');
+        $this->cacheDir = sys_get_temp_dir() . "/ptb_zpte_{$this->productSyntax}_cache_{$pid}/";
+        $this->tplDir = sys_get_temp_dir() . "/ptb_zpte_{$this->productSyntax}_tpl_{$pid}/";
         @mkdir($this->cacheDir, 0777, true);
         @mkdir($this->tplDir, 0777, true);
         $GLOBALS['siteConf'] = array(
             'tplDir' => $this->tplDir,
             'tplBaseDir' => dirname($this->tplDir),
             'tplCacheBaseDir' => $this->cacheDir,
+            'tpl_product_syntax' => $this->productSyntax,
         );
     }
 
