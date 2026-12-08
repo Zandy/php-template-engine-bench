@@ -150,8 +150,9 @@ php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --format=markdown
 # ZPTE freshness scope: strict (default) vs fast — PTB_ZPTE_FRESHNESS_MODE=fast
 PTB_ZPTE_FRESHNESS_MODE=fast php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --aged
 # Concurrent throughput + latency percentiles (workers × seconds × rounds;
-# workers enforce opcache-on and report P50/P95/P99 + env fingerprint)
-php bin/concurrency.php --workers=6 --seconds=10 --rounds=2
+# workers enforce opcache-on and report P50/P95/P99 + env fingerprint;
+# --kb=N scales the text-page scenario, default 100 — sizes are not comparable)
+php bin/concurrency.php --workers=6 --seconds=10 --rounds=2 [--kb=1000]
 # Performance regression gate vs committed baselines.json (>10% headline
 # regression fails the run; Twig reference drift >25% warns on environment drift)
 php bin/bench-gate.php
@@ -367,8 +368,9 @@ php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --format=markdown
 # aged 变体（非 tie 新鲜度——生产形态；行尾标注 ·aged）。
 # ZPTE freshness 口径：strict（默认）与 fast——PTB_ZPTE_FRESHNESS_MODE=fast
 PTB_ZPTE_FRESHNESS_MODE=fast php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --aged
-# 并发吞吐 + 延迟分位数（worker 强制 opcache-on，报 P50/P95/P99 与环境指纹）
-php bin/concurrency.php --workers=6 --seconds=10 --rounds=2
+# 并发吞吐 + 延迟分位数（worker 强制 opcache-on，报 P50/P95/P99 与环境指纹；
+# --kb=N 缩放 text-page 场景尺寸，默认 100——不同尺寸结果不可比）
+php bin/concurrency.php --workers=6 --seconds=10 --rounds=2 [--kb=1000]
 # 性能回归门禁（对比入库的 baselines.json；headline 回归 >10% 即失败，
 # Twig 参照漂移 >25% 提示环境漂移）
 php bin/bench-gate.php

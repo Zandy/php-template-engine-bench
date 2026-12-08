@@ -21,8 +21,11 @@ declare(strict_types=1);
  * 用法：
  *   php bin/concurrency.php [--workers=6] [--seconds=10] [--rounds=2]
  *       [--engines=ZPTE,Twig,Twig-reused,Smarty,Blade]
- *       [--jit=off|tracing] [--dev=/path/to/Template.php]
+ *       [--kb=100] [--jit=off|tracing] [--dev=/path/to/Template.php]
  *       [--format=markdown|json]
+ *
+ * --kb=N：text-page 场景模板尺寸（KB，默认 100）——场景尺寸纳入环境指纹，
+ * 不同 kb 的结果不可比。
  */
 
 declare(strict_types=1);
@@ -40,6 +43,7 @@ $benchRoot = dirname(__DIR__);
 $workers = 6;
 $seconds = 10;
 $rounds = 2;
+$kb = 100;
 $jit = 'off';
 $enginesSel = 'ZPTE,Twig,Twig-reused,Smarty,Blade';
 $devEnginePath = '-';
@@ -52,6 +56,8 @@ foreach (array_slice($argv, 1) as $arg) {
         $seconds = max(3, (int) $m[1]);
     } elseif (preg_match('/^--rounds=(\d+)$/', $arg, $m)) {
         $rounds = max(1, (int) $m[1]);
+    } elseif (preg_match('/^--kb=(\d+)$/', $arg, $m)) {
+        $kb = max(20, (int) $m[1]);
     } elseif (preg_match('/^--jit=(off|tracing|function)$/', $arg, $m)) {
         $jit = $m[1];
     } elseif (preg_match('/^--engines=(.+)$/', $arg, $m)) {
@@ -70,6 +76,7 @@ $fingerprint = array(
     'os' => PHP_OS_FAMILY . '/' . php_uname('m'),
     'opcache' => $opcacheOn ? 'on' : 'OFF',
     'jit' => $jit,
+    'kb' => $kb,
     'load' => implode('/', array_map(static fn ($v) => round($v, 2), sys_getloadavg())),
     'at' => date('c'),
 );
@@ -81,6 +88,7 @@ file_put_contents($workerFile, <<<'WORKER'
 error_reporting(E_ALL & ~E_DEPRECATED);
 $benchRoot = $argv[1]; $engineName = $argv[2]; $deadlineUs = (float)$argv[3];
 $devPath = $argv[4]; $mode = $argv[5]; $report = $argv[6];
+$kb = max(20, (int)($argv[8] ?? 100)); // 场景尺寸（KB），父进程 --kb 透传
 // 测量有效性断言：无 opcache 的 worker 拒绝出数（防每渲染重编译假环境）
 if (!function_exists('opcache_get_status') || opcache_get_status(false) === false) {
     fwrite(STDERR, "worker opcache 未启用——拒绝出数\n");
@@ -110,7 +118,7 @@ if (!isset($map[$engineName])) {
     exit(2);
 }
 $engine = $map[$engineName]();
-$sc = Scenario::textPage(100);
+$sc = Scenario::textPage($kb);
 $tpl = $sc->templateFor($engine->name());
 $data = $sc->data;
 $engine->init();
@@ -176,14 +184,17 @@ for ($round = 1; $round <= $rounds; $round++) {
         // （秒）同单位比较；此前误传微秒（1.797e15 vs 1.797e9）导致死循环
         //（v1.20.0 并发批次实施中的教训，见 bin/concurrency.php 头注释）
         $deadlineSec = microtime(true) + $seconds + 2.0;
+        // 大模板场景提高 worker 内存上限（Blade 1000KB 编译峰值超 512M）
+        $memLimit = $kb >= 500 ? '1024M' : '512M';
         $p = proc_open(
-            PHP_BINARY . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=512M'
+            PHP_BINARY . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=' . $memLimit
                 . ($jit !== 'off' ? ' -d opcache.jit=' . escapeshellarg($jit) . ' -d opcache.jit_buffer_size=64M' : '')
                 . ' ' . escapeshellarg($workerFile) . ' ' . escapeshellarg($benchRoot) . ' '
                 . escapeshellarg($engineName) . ' ' . escapeshellarg((string) $deadlineSec) . ' '
                 . escapeshellarg($devEnginePath) . ' ' . escapeshellarg('warm') . ' '
                 . escapeshellarg(sys_get_temp_dir() . '/pte_conc_report.json') . ' '
-                . escapeshellarg((string) round($startUs, 0)) . ' 2>/dev/null',
+                . escapeshellarg((string) round($startUs, 0)) . ' '
+                . escapeshellarg((string) $kb) . ' 2>/dev/null',
             array(1 => array('pipe', 'w')),
             $pipes[$i = $round . '_' . $engineName]
         );
@@ -210,6 +221,28 @@ for ($round = 1; $round <= $rounds; $round++) {
         );
         $firstChecks[$engineName] = array((string) $r['firstMd5'], (int) $r['firstLen']);
         unset($pipes[$i]);
+    }
+}
+
+// ── 跨引擎输出等价断言（收而必比——bench.php「只打印不比对」同源教训：
+// Blade 陈旧视图类缺陷正是靠此断言咬出，不一致即拒绝出数）──────────
+$refName = null;
+foreach ($firstChecks as $name => $check) {
+    if ($refName === null) {
+        $refName = $name;
+        continue;
+    }
+    if ($check[0] !== $firstChecks[$refName][0] || $check[1] !== $firstChecks[$refName][1]) {
+        fwrite(STDERR, sprintf(
+            "跨引擎输出不一致: %s md5=%s len=%d vs %s md5=%s len=%d —— 拒绝出数\n",
+            $name,
+            $check[0],
+            $check[1],
+            $refName,
+            $firstChecks[$refName][0],
+            $firstChecks[$refName][1]
+        ));
+        exit(3);
     }
 }
 
@@ -249,6 +282,9 @@ if ($format === 'json') {
         'workers' => $workers,
         'seconds' => $seconds,
         'rounds' => $rounds,
+        'kb' => $kb,
+        'output_md5' => $firstChecks[$refName][0],
+        'output_len' => $firstChecks[$refName][1],
         'engines' => $summary,
     ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
@@ -256,7 +292,7 @@ if ($format === 'json') {
 
 echo "═══ 并发吞吐基准（环境指纹）═══\n";
 echo 'PHP ' . $fingerprint['php'] . ' | ' . $fingerprint['os'] . ' | opcache ' . $fingerprint['opcache']
-    . ' | JIT ' . $fingerprint['jit'] . ' | load ' . $fingerprint['load'] . "\n";
+    . ' | JIT ' . $fingerprint['jit'] . ' | 场景 text-page ' . $kb . "KB | load " . $fingerprint['load'] . "\n";
 echo "workers={$workers} × {$seconds}s × {$rounds} 轮（跨轮取中位）\n\n";
 printf("%-14s %12s %12s %12s %10s %10s %10s\n", '引擎', '吞吐(中位)', '最小', '最大', 'P50µs', 'P95µs', 'P99µs');
 foreach ($summary as $name => $s) {
@@ -276,3 +312,4 @@ echo "\n（吞吐单位：渲染/s；相对 Twig：",
         array_keys($summary),
         $summary
     )), "）\n";
+echo '跨引擎输出等价: md5=' . $firstChecks[$refName][0] . '（' . number_format($firstChecks[$refName][1]) . "B）\n";
