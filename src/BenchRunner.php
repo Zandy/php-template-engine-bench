@@ -77,7 +77,13 @@ final class BenchRunner
         // 后续轮次命中缓存（生产稳态）；opcache 不可用的环境（CLI）下
         // 每轮仍重编译（CLI 的真实行为）。此前每轮重写产物（新 mtime）
         // 使 opcache 验证失效，渲染口径对 include 型引擎系统性失真。
+        // ── CPU 时间口径（能效代理——渲染轮次的用户+内核 CPU 消耗；
+        //    真实能耗（RAPL）本硬件不可测，CPU 时间为其可测代理维度）──
+        // ── CPU 时间口径（能效代理——渲染轮次的用户+内核 CPU 消耗；
+        //    真实能耗（RAPL）本硬件不可测，CPU 时间为其可测代理维度。
+        //    采样窗从 persistArtifact 之后起——编译/落盘 CPU 不计入渲染口径）──
         $engine->persistArtifact($tpl);
+        $ru0 = getrusage();
         for ($r = 0; $r < $rounds; ++$r) {
             $t0 = microtime(true);
             $out = $engine->render($data);
@@ -91,6 +97,13 @@ final class BenchRunner
                 $outMd5 = md5(preg_replace('/\s+/', '', $out));
             }
         }
+        $ru1 = getrusage();
+        // PHP getrusage 返回扁平点号键（ru_utime.tv_sec 形态，非嵌套数组）
+        $cpuSec = (($ru1['ru_utime.tv_sec'] - $ru0['ru_utime.tv_sec'])
+            + ($ru1['ru_stime.tv_sec'] - $ru0['ru_stime.tv_sec']))
+            + ((($ru1['ru_utime.tv_usec'] - $ru0['ru_utime.tv_usec'])
+                + ($ru1['ru_stime.tv_usec'] - $ru0['ru_stime.tv_usec'])) / 1e6);
+        $cpuPerRenderMs = $rounds > 0 ? ($cpuSec * 1000) / $rounds : 0.0;
 
         return new BenchResult(
             $scenario->name,
@@ -101,6 +114,7 @@ final class BenchRunner
             $peakKB,
             $outBytes,
             $outMd5,
+            round($cpuPerRenderMs, 3),
         );
     }
 

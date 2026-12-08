@@ -151,14 +151,15 @@ foreach ($scenarios as $scenario) {
     $engineLabel = $result->name . ($aged ? '·aged' : '');
     if ($format === 'markdown') {
         printf(
-            "| %s | %s | %s | %.2f | %.2f | %.0f | %dKB |\n",
+            "| %s | %s | %s | %.2f | %.2f | %.0f | %dKB | %.3f |\n",
             $scenario->name,
             $engineLabel,
             $result->version,
             $result->compileMs,
             $result->renderMs,
             $result->peakKB,
-            (int) round($result->outBytes / 1024)
+            (int) round($result->outBytes / 1024),
+            $result->cpuPerRenderMs
         );
     } else {
         printf(

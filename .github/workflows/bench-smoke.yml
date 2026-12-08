@@ -1,0 +1,50 @@
+name: bench-smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: 基准冒烟（跨引擎 md5 一致性 + 并发工具有效性）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: docker.m.daocloud.io/library/php:8.4-cli
+    steps:
+      - name: 检出代码（PHP 原生拉取解包——与引擎仓 CI 同款零安装检出）
+        run: |
+          php -r 'copy(getenv("CI_SERVER_URL")."/".getenv("CI_REPO")."/archive/".getenv("GITHUB_SHA").".tar.gz", "/tmp/repo.tar.gz") || exit(1);'
+          php -r '$p = new PharData("/tmp/repo.tar.gz"); $p->decompress();'
+          rm -rf /tmp/ex && mkdir -p /tmp/ex
+          php -r '$p = new PharData("/tmp/repo.tar"); $p->extractTo("/tmp/ex", null, true);'
+          cp -a /tmp/ex/*/. "$GITHUB_WORKSPACE/"
+          test -f bin/bench.php || { echo "检出失败：工作区缺 bin/bench.php"; exit 1; }
+
+      - name: opcache 启用（CLI）
+        run: |
+          docker-php-ext-install opcache || true
+          php -d opcache.enable=1 -d opcache.enable_cli=1 -r 'var_dump(opcache_get_status(false) !== false);'
+
+      - name: composer install（竞对引擎从 packagist）
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          composer install --prefer-dist --no-interaction --no-progress
+
+      - name: 跨引擎基准冒烟（父进程聚合核对各引擎输出 md5 一致性）
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          php -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 \
+            bin/bench.php 100 3
+
+      - name: 并发工具冒烟（worker 强制 opcache 断言——测量有效性门禁）
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          php -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 \
+            bin/concurrency.php --workers=2 --seconds=5 --rounds=1 --engines=ZPTE,Twig

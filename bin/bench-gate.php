@@ -31,13 +31,40 @@ if (PHP_SAPI !== 'cli') {
 
 $benchRoot = dirname(__DIR__);
 $baselineFile = $benchRoot . '/baselines.json';
+$historyFile = $benchRoot . '/results/history.jsonl';
 $maxRegression = 10.0; // %
 $referenceDrift = 25.0; // %
 $record = in_array('--record', $argv, true);
+$trend = in_array('--trend', $argv, true);
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--max-regression=([\d.]+)$/', $arg, $m)) {
         $maxRegression = (float) $m[1];
     }
+}
+
+// ── 趋势查看：history.jsonl 最近条目（吞吐/渲染中位轨迹）──────────
+if ($trend) {
+    if (!is_file($historyFile)) {
+        echo "尚无趋势数据（{$historyFile} 不存在）——先跑一次不带 --trend 的门禁即入库\n";
+        exit(0);
+    }
+    $lines = file($historyFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $tail = array_slice($lines, -8);
+    printf("%-24s %-10s %-10s %-12s %-12s\n", '时间', 'ZPTE渲染', 'Twig渲染', 'ZPTE并发', 'Twig并发');
+    foreach ($tail as $line) {
+        $e = json_decode($line, true);
+        if (!is_array($e)) {
+            continue;
+        }
+        printf("%-24s %-10s %-10s %-12s %-12s\n",
+            substr((string) ($e['at'] ?? ''), 0, 19),
+            (string) ($e['headline']['ZPTE_text-page'] ?? '-'),
+            (string) ($e['headline']['Twig_text-page'] ?? '-'),
+            (string) ($e['concurrent']['ZPTE'] ?? '-'),
+            (string) ($e['concurrent']['Twig'] ?? '-'),
+        );
+    }
+    exit(0);
 }
 
 $phpFlags = '-d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=512M';
@@ -100,6 +127,25 @@ $measured = array(
     ),
 );
 $fingerprint = envFingerprint();
+
+// 趋势累积：每次实测追加一行 JSONL（results/history.jsonl——跨次/跨提交
+// 性能轨迹的机器可读累积层；baselines.json 是门禁锚点，本文件是轨迹）
+if (!is_dir(dirname($historyFile))) {
+    mkdir(dirname($historyFile), 0777, true);
+}
+$historyLine = json_encode(array(
+    'at' => date('c'),
+    'env' => $fingerprint,
+    'headline' => array(
+        'ZPTE_text-page' => $measured['headline']['ZPTE']['text-page'] ?? null,
+        'Twig_text-page' => $measured['headline']['Twig']['text-page'] ?? null,
+    ),
+    'concurrent' => array(
+        'ZPTE' => $measured['concurrent']['ZPTE'],
+        'Twig' => $measured['concurrent']['Twig'],
+    ),
+), JSON_UNESCAPED_UNICODE);
+file_put_contents($historyFile, $historyLine . "\n", FILE_APPEND);
 
 if ($record) {
     $payload = array(

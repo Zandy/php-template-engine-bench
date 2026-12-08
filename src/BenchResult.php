@@ -18,6 +18,7 @@ final class BenchResult
         public readonly float $peakKB,
         public readonly int $outBytes,
         public readonly string $outMd5,
+        public readonly float $cpuPerRenderMs = 0.0,
     ) {
     }
 }
