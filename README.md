@@ -144,6 +144,9 @@ php bin/bench-env.php 200 9
 # Single environment / single engine / classic CLI run
 php bin/bench-env.php 200 9 --env=cli-on-prot0
 php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --format=markdown
+# Aged variant (non-tie freshness — the production shape; rows suffixed ·aged).
+# ZPTE freshness scope: strict (default) vs fast — PTB_ZPTE_FRESHNESS_MODE=fast
+PTB_ZPTE_FRESHNESS_MODE=fast php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --aged
 ```
 
 - Argument 1: template size KB (default 200); argument 2: rounds (median).
@@ -352,6 +355,9 @@ php bin/bench-env.php 200 9
 # 单环境 / 单引擎 / 经典 CLI
 php bin/bench-env.php 200 9 --env=cli-on-prot0
 php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --format=markdown
+# aged 变体（非 tie 新鲜度——生产形态；行尾标注 ·aged）。
+# ZPTE freshness 口径：strict（默认）与 fast——PTB_ZPTE_FRESHNESS_MODE=fast
+PTB_ZPTE_FRESHNESS_MODE=fast php -d opcache.enable_cli=1 bin/bench.php 200 5 --engine=ZPTE --aged
 ```
 
 - 参数 1：模板大小 KB（默认 200）；参数 2：轮数（报告中位数）。

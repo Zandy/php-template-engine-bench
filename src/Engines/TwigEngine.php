@@ -126,6 +126,12 @@ final class TwigEngine implements EngineAdapter
         $this->autoEscape = $on;
     }
 
+    public function ageSource(): void
+    {
+        // no-op：模板源在 ArrayLoader（内存，无文件系统源可拨旧），且
+        // auto_reload=false 为 Twig 文档化生产配置——新鲜度比较本就不发生
+    }
+
     private function nukeTree(string $dir): void
     {
         if (!is_dir($dir)) {

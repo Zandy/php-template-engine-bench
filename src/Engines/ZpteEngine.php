@@ -65,6 +65,9 @@ final class ZpteEngine implements EngineAdapter
             'tplBaseDir' => dirname($this->tplDir),
             'tplCacheBaseDir' => $this->cacheDir,
             'tpl_product_syntax' => $this->productSyntax,
+            // G2：freshness 口径（strict 默认；fast = 非 tie 指纹键去内容
+            // 判据，见引擎 docs/specs/2026-12-08-render-hotpath-perf-design.md）
+            'tpl_freshness_mode' => getenv('PTB_ZPTE_FRESHNESS_MODE') ?: 'strict',
         );
     }
 
@@ -128,6 +131,13 @@ final class ZpteEngine implements EngineAdapter
     public function setAutoEscape(bool $on): void
     {
         $GLOBALS['siteConf']['auto_escape'] = $on;
+    }
+
+    public function ageSource(): void
+    {
+        // G3 aged 变体：模板 mtime 拨旧 1 小时（生产常态——源文件早于
+        // 最近一次编译），使渲染走非 tie（D-02）分支
+        touch($this->tplDir . 'bench.htm', time() - 3600);
     }
 
     private static function nukeTree(string $dir): void

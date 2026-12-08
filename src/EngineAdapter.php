@@ -66,4 +66,13 @@ interface EngineAdapter
 
     /** Turn default output escaping on/off (scenarios differ). */
     public function setAutoEscape(bool $on): void;
+
+    /**
+     * Untimed: backdate the template source mtime (aged variant — the
+     * production shape where the source was deployed before the last
+     * compile, so freshness checks take the non-tie branch). Engines
+     * with in-memory template sources implement this as a no-op
+     * (nothing filesystem-backed to age).
+     */
+    public function ageSource(): void;
 }

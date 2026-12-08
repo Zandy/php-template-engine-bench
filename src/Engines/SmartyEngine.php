@@ -118,6 +118,12 @@ final class SmartyEngine implements EngineAdapter
         $this->smarty->escape_html = $on;
     }
 
+    public function ageSource(): void
+    {
+        // G3 aged 变体：模板 mtime 拨旧 1 小时（render fetch 的源文件）
+        touch($this->viewsDir . $this->lastName, time() - 3600);
+    }
+
     private function nukeTree(string $dir): void
     {
         if (!is_dir($dir)) {

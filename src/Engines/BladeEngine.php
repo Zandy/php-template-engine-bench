@@ -112,6 +112,12 @@ final class BladeEngine implements EngineAdapter
         // Blade {{ }} 总是转义——无开关（口径如实标注）。
     }
 
+    public function ageSource(): void
+    {
+        // G3 aged 变体：模板 mtime 拨旧 1 小时（Blade isExpired 比较 mtimes）
+        touch($this->viewsDir . '/bench.blade.php', time() - 3600);
+    }
+
     private function nukeTree(string $dir): void
     {
         if (!is_dir($dir)) {

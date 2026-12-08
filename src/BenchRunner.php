@@ -22,7 +22,7 @@ final class BenchRunner
     {
     }
 
-    public function run(Scenario $scenario, int $rounds): BenchResult
+    public function run(Scenario $scenario, int $rounds, bool $aged = false): BenchResult
     {
         $engine = $this->engine;
         $tpl = $scenario->templateFor($engine->name());
@@ -37,6 +37,15 @@ final class BenchRunner
         $engine->compile($tpl, 'warm');
         $engine->persistArtifact($tpl);
         $engine->render($data);
+
+        if ($aged) {
+            // G3 aged 变体（untimed）：模板 mtime 拨旧 1 小时——生产常态
+            // （源文件早于最近一次编译），渲染走非 tie 分支（ZPTE D-02；
+            // 竞对各自的 mtime 判定同理）。拨旧后补一轮热渲染，计时轮次
+            // 起点与普通口径完全一致。
+            $engine->ageSource();
+            $engine->render($data);
+        }
 
         $compileMs = array();
         $renderMs = array();

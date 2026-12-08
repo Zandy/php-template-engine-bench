@@ -38,6 +38,7 @@ $sizeKB = 200;
 $rounds = 5;
 $onlyEngine = '';
 $format = 'table';
+$aged = in_array('--aged', $argv, true); // G3 aged 变体：模板 mtime 拨旧（非 tie 生产形态）
 $posArgs = array();
 
 foreach (array_slice($argv, 1) as $arg) {
@@ -45,6 +46,8 @@ foreach (array_slice($argv, 1) as $arg) {
         $onlyEngine = $m[1];
     } elseif (preg_match('/^--format=(.+)$/', $arg, $m)) {
         $format = $m[1];
+    } elseif ($arg === '--aged') {
+        // 已在上面记录
     } elseif (preg_match('/^\d+$/', $arg)) {
         $posArgs[] = (int) $arg;
     }
@@ -85,7 +88,7 @@ function ptb_engines(): array
 }
 
 /** Spawn an isolated subprocess for one engine (memory peak requires it). */
-function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $format): int
+function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $format, bool $aged = false): int
 {
     // opcache 与 file_update_protection 状态继承父进程（bench-env 经 -d
     // 控制；默认 opcache 开、保护窗 2s=PHP 默认）
@@ -101,7 +104,9 @@ function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $form
         . escapeshellarg(__FILE__)
         . ' ' . escapeshellarg((string) $sizeKB) . ' ' . escapeshellarg((string) $rounds)
         . ' --engine=' . escapeshellarg($engine)
-        . ' --format=' . escapeshellarg($format) . ' 2>&1';
+        . ' --format=' . escapeshellarg($format)
+        . ($aged ? ' --aged' : '')
+        . ' 2>&1';
     $lines = array();
     $code = 0;
     exec($cmd, $lines, $code);
@@ -120,7 +125,7 @@ $checksums = array(); // scenario => engine => md5
 if ($onlyEngine === '') {
     // Parent mode: spawn one isolated subprocess per engine.
     foreach ($allEngines as $engine) {
-        $code = ptb_run_isolated($engine->name(), $sizeKB, $rounds, $format);
+        $code = ptb_run_isolated($engine->name(), $sizeKB, $rounds, $format, $aged);
         if ($code !== 0) {
             fwrite(STDERR, "[failed] {$engine->name()} subprocess exit {$code}\n");
         }
@@ -140,13 +145,14 @@ if ($engines === array()) {
 $engine = $engines[0];
 
 foreach ($scenarios as $scenario) {
-    $result = (new BenchRunner($engine))->run($scenario, $rounds);
+    $result = (new BenchRunner($engine))->run($scenario, $rounds, $aged);
     $checksums[$scenario->name] = $result->outMd5;
+    $engineLabel = $result->name . ($aged ? '·aged' : '');
     if ($format === 'markdown') {
         printf(
             "| %s | %s | %s | %.2f | %.2f | %.0f | %dKB |\n",
             $scenario->name,
-            $result->name,
+            $engineLabel,
             $result->version,
             $result->compileMs,
             $result->renderMs,
@@ -155,10 +161,10 @@ foreach ($scenarios as $scenario) {
         );
     } else {
         printf(
-            "%-12s %-8s %-9s %10.2f %10.2f %12.0f %8dKB\n",
+            "%-12s %-8s %-13s %10.2f %10.2f %12.0f %8dKB\n",
             $scenario->name,
             $result->name,
-            $result->version,
+            $engineLabel,
             $result->compileMs,
             $result->renderMs,
             $result->peakKB,
