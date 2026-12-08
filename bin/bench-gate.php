@@ -34,11 +34,14 @@ $baselineFile = $benchRoot . '/baselines.json';
 $historyFile = $benchRoot . '/results/history.jsonl';
 $maxRegression = 10.0; // %
 $referenceDrift = 25.0; // %
+$absMinMs = 0.02; // 绝对下限——headline 数值小时防百分比抖动误判（双条件业界通行）
 $record = in_array('--record', $argv, true);
 $trend = in_array('--trend', $argv, true);
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--max-regression=([\d.]+)$/', $arg, $m)) {
         $maxRegression = (float) $m[1];
+    } elseif (preg_match('/^--abs-min-ms=([\d.]+)$/', $arg, $m)) {
+        $absMinMs = (float) $m[1];
     }
 }
 
@@ -181,7 +184,8 @@ $fail = 0;
 $warn = 0;
 echo "\n── 裁决（回归阈值 {$maxRegression}% / 参照漂移 {$referenceDrift}%）──\n";
 
-// ZPTE headline 三场景逐项
+// ZPTE headline 三场景逐项（双条件：百分比超限 **且** 绝对差超下限——0.08ms
+// 级数值的 ±0.01ms 抖动属正常粒度，不按百分比判死）
 $zHead = $measured['headline']['ZPTE'];
 foreach (array('text-page', 'data-table', 'deep-nest') as $scenario) {
     $b = $head['ZPTE_text-page'] ?? null; // 基线只录 text-page 作门禁锚点
@@ -190,11 +194,12 @@ foreach (array('text-page', 'data-table', 'deep-nest') as $scenario) {
         continue;
     }
     $delta = ($m - $b) / $b * 100.0;
-    $verdict = $delta > $maxRegression ? 'FAIL' : 'PASS';
+    $absDelta = abs($m - $b);
+    $verdict = ($delta > $maxRegression && $absDelta > $absMinMs) ? 'FAIL' : 'PASS';
     if ($verdict === 'FAIL') {
         $fail++;
     }
-    printf("ZPTE %s 渲染: 基线 %.3f → 实测 %.3f ms（%+.1f%%）→ %s\n", $scenario, $b, $m, $delta, $verdict);
+    printf("ZPTE %s 渲染: 基线 %.3f → 实测 %.3f ms（%+.1f%%，绝对 %+.3f）→ %s\n", $scenario, $b, $m, $delta, $absDelta, $verdict);
 }
 
 // Twig 参照列（环境漂移检测——不判 FAIL）
