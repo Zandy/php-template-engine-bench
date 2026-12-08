@@ -118,7 +118,7 @@ points to a ZPTE source checkout with four-form support (the quote/native
 forms are dev-branch features); it defaults to a sibling worktree. Build
 args: `PHP_VERSION` (default 8.5).
 
-**PHP version support (tested on OrbStack, cli-on-prot0 / fpm-on-prot0 all pass)**:
+**PHP version support (tested in Docker, cli-on-prot0 / fpm-on-prot0 all pass)**:
 
 | PHP | Build | Run | compile ms | render ms |
 |---|---|---|---|---|
@@ -330,7 +330,7 @@ composer——完整 6 环境矩阵在单个容器内运行（FPM 环境在容�
 ZPTE 源码（quote/native 为开发分支特性），默认取相邻 worktree。
 构建参数：`PHP_VERSION`（默认 8.5）。
 
-**PHP 版本支持（OrbStack 实测，cli-on-prot0 / fpm-on-prot0 全通）**：
+**PHP 版本支持（Docker 实测，cli-on-prot0 / fpm-on-prot0 全通）**：
 
 | PHP 版本 | 构建 | 运行 | 编译 ms | 渲染 ms |
 |---|---|---|---|---|
