@@ -73,10 +73,11 @@ function ptb_scenarios(int $sizeKB): array
 function ptb_engines(): array
 {
     $engines = array(
-        // ZPTE 四产物语法形态（heredoc 为默认/BC 形态，展示名 ZPTE）
-        new ZpteEngine('heredoc', 'ZPTE'),
+        // ZPTE 四产物语法形态（v1.20.0 起默认 quote——并发吞吐 +96%、
+        // 单 worker 2.2×；headline ZPTE 列 = quote 形态）
+        new ZpteEngine('quote', 'ZPTE'),
+        new ZpteEngine('heredoc', 'ZPTE-heredoc'),
         new ZpteEngine('nowdoc', 'ZPTE-nowdoc'),
-        new ZpteEngine('quote', 'ZPTE-quote'),
         new ZpteEngine('native', 'ZPTE-native'),
         new TwigEngine(),
         // 稳态渲染对照：复用 Environment 的真实应用形态（框架零构建成本）

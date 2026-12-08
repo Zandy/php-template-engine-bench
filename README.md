@@ -45,7 +45,7 @@ FPM±opcache**, 2026-12-06)
 
 Headline (200KB × 9 rounds, median, ms; opcache ON = production norm):
 
-| Scenario (opcache on) | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+| Scenario (opcache on) | ZPTE heredoc | ZPTE nowdoc | ZPTE quote（默认） | ZPTE native | Twig | Smarty | Blade |
 |---|---|---|---|---|---|---|---|
 | text-page (render) | **0.07** | **0.07** | **0.07** | **0.08** | 0.21 | 0.25 | 0.82 |
 | text-page (compile) | **4.10** | 4.10 | 4.92 | 5.68 | 12.75 | 12.86 | 5.55 |
@@ -56,15 +56,17 @@ Headline (200KB × 9 rounds, median, ms; opcache ON = production norm):
 
 **With opcache on (the production norm), ZPTE wins every scenario in both
 compile and render** — text-page render 0.07-0.08ms is ~2.4× faster than
-Twig (0.21ms). ZPTE runs in four product-syntax forms (heredoc = default,
-nowdoc, quote, native) rendering byte-identical output.
+Twig (0.21ms). ZPTE runs in four product-syntax forms (quote = default
+since v1.20.0 — concurrent throughput +96% / single-worker 2.2× vs the
+previous heredoc default; heredoc/nowdoc/native remain selectable)
+rendering byte-identical output.
 
 ### Full environment matrix (text-page render, ms)
 
 The two states every include-based engine faces — steady state vs the
 2-second post-deploy window:
 
-| Environment | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+| Environment | ZPTE heredoc | ZPTE nowdoc | ZPTE quote（默认） | ZPTE native | Twig | Smarty | Blade |
 |---|---|---|---|---|---|---|---|
 | cli-opcache-off | 0.87 | 0.66 | 0.46 | 0.40 | 0.20 | 0.29 | 1.46 |
 | **cli-on-prot0**（steady） | **0.07** | **0.07** | **0.08** | **0.07** | 0.24 | 0.31 | 0.84 |
@@ -264,10 +266,11 @@ md5）。只校验自己输出的基准不叫基准。
 （macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）
 
 摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
-四产物语法形态参测（heredoc=默认/BC、nowdoc、quote、native），四形态
+四产物语法形态参测（quote=默认（v1.20.0 起，并发吞吐 +96%）、native、
+nowdoc、heredoc=BC 可选），四形态
 渲染输出逐字节一致：
 
-| 场景（opcache 开启） | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+| 场景（opcache 开启） | ZPTE heredoc | ZPTE nowdoc | ZPTE quote（默认） | ZPTE native | Twig | Smarty | Blade |
 |---|---|---|---|---|---|---|---|
 | text-page（渲染） | **0.07** | **0.07** | **0.07** | **0.08** | 0.21 | 0.25 | 0.82 |
 | text-page（编译） | **4.10** | 4.10 | 4.92 | 5.68 | 12.75 | 12.86 | 5.55 |
@@ -283,7 +286,7 @@ text-page 渲染 0.07-0.08ms，约为 Twig（0.21ms）的 1/2.4。
 
 include 型引擎面对的两种状态——稳态 vs 部署后 2 秒窗口：
 
-| 环境 | ZPTE heredoc | ZPTE nowdoc | ZPTE quote | ZPTE native | Twig | Smarty | Blade |
+| 环境 | ZPTE heredoc | ZPTE nowdoc | ZPTE quote（默认） | ZPTE native | Twig | Smarty | Blade |
 |---|---|---|---|---|---|---|---|
 | cli-opcache-off | 0.87 | 0.66 | 0.46 | 0.40 | 0.20 | 0.29 | 1.46 |
 | **cli-on-prot0**（稳态） | **0.07** | **0.07** | **0.08** | **0.07** | 0.24 | 0.31 | 0.84 |
