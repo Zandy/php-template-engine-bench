@@ -196,4 +196,116 @@ final class Scenario
             false
         );
     }
+
+    /**
+     * S4 — 真实页面形态：导航/文章流/表单/页脚组合，转义开启（数据含
+     * &lt;&gt;&amp; 特殊字符——转义管线进口径），number_format 过滤器，
+     * 100KB 级长正文。结构贴近真实站点页面（区别于合成 text-page 的
+     * 单一重复形态）。模板串一律单引号形态（{$...} 占位不被 PHP 插值）。
+     */
+    public static function realPage(int $sizeKB): self
+    {
+        $articles = array();
+        $i = 0;
+        $bodyUnit = '<p>正文段落：包含中文与 English 混排、标点符号与数字 1234567890，'
+            . '以及需要转义的特殊字符 &lt; 尖括号 &amp; 和 &gt; 闭尖括号。</p>'
+            . '<p>第二段落：章节内容复述与要点总结，列表项一、列表项二、列表项三，'
+            . '以及跨行的长句内容用于填充真实页面体积与渲染工作量。</p>';
+        while (strlen(implode('', array_column($articles, 'body'))) < $sizeKB * 1024) {
+            $articles[] = array(
+                'id' => 'a-' . str_pad((string) $i, 4, '0', STR_PAD_LEFT),
+                'title' => '文章标题 ' . ($i + 1) . '：观点与评述 &lt;含转义字符&gt; &amp; 补充',
+                'body' => $bodyUnit . str_repeat($bodyUnit, 1 + ($i % 3)),
+                'price' => round(19.9 + ((($i * 211) % 9000) / 100), 2),
+                'featured' => ($i % 7 === 0),
+            );
+            ++$i;
+        }
+        $nav = array(
+            array('href' => '/', 'label' => '首页'),
+            array('href' => '/articles', 'label' => '文章'),
+            array('href' => '/topics', 'label' => '专题'),
+            array('href' => '/about', 'label' => '关于'),
+        );
+        $articleCount = count($articles);
+
+        $zpte = '<!doctype html><html><head><meta charset="utf-8"><title>真实页面形态 — {$year}</title></head><body>'
+            . '<header><h1>站点名称 {$year}</h1><!--{foreach $nav as $n}--><a href="{$n[\'href\']}">{$n[\'label\']}</a><!--{/foreach}--></header>'
+            . '<main><!--{foreach $articles as $a}--><article id="{$a[\'id\']}"><h2>{$a[\'title\']}</h2><div class="body">{$a[\'body\']}</div>'
+            . '<p class="meta">定价 {$a[\'price\']|number_format:2} 元<!--{if $a[\'featured\']}--><strong>精选</strong><!--{/if}--></p></article><!--{/foreach}--></main>'
+            . '<form><label>邮箱 <input type="text" name="email" value="user@example.com"></label>'
+            . '<label>昵称 <input type="text" name="name" value="访问者 &amp; 朋友"></label>'
+            . '<button type="submit">订阅</button></form>'
+            . '<footer><p>© {$year} 站点名称 · 共 ' . $articleCount . ' 篇文章</p></footer></body></html>';
+        $twig = '<!doctype html><html><head><meta charset="utf-8"><title>真实页面形态 — {{ year }}</title></head><body>'
+            . '<header><h1>站点名称 {{ year }}</h1>{% for n in nav %}<a href="{{ n.href }}">{{ n.label }}</a>{% endfor %}</header>'
+            . '<main>{% for a in articles %}<article id="{{ a.id }}"><h2>{{ a.title }}</h2><div class="body">{{ a.body }}</div>'
+            . '<p class="meta">定价 {{ a.price|number_format(2) }} 元{% if a.featured %}<strong>精选</strong>{% endif %}</p></article>{% endfor %}</main>'
+            . '<form><label>邮箱 <input type="text" name="email" value="user@example.com"></label>'
+            . '<label>昵称 <input type="text" name="name" value="访问者 &amp; 朋友"></label>'
+            . '<button type="submit">订阅</button></form>'
+            . '<footer><p>© {{ year }} 站点名称 · 共 ' . $articleCount . ' 篇文章</p></footer></body></html>';
+        $blade = '<!doctype html><html><head><meta charset="utf-8"><title>真实页面形态 — {{ $year }}</title></head><body>'
+            . '<header><h1>站点名称 {{ $year }}</h1>@foreach($nav as $n)<a href="{{ $n[\'href\'] }}">{{ $n[\'label\'] }}</a>@endforeach</header>'
+            . '<main>@foreach($articles as $a)<article id="{{ $a[\'id\'] }}"><h2>{{ $a[\'title\'] }}</h2><div class="body">{{ $a[\'body\'] }}</div>'
+            . '<p class="meta">定价 {{ number_format($a[\'price\'], 2) }} 元@if($a[\'featured\'])<strong>精选</strong>@endif</p></article>@endforeach</main>'
+            . '<form><label>邮箱 <input type="text" name="email" value="user@example.com"></label>'
+            . '<label>昵称 <input type="text" name="name" value="访问者 &amp; 朋友"></label>'
+            . '<button type="submit">订阅</button></form>'
+            . '<footer><p>© {{ $year }} 站点名称 · 共 ' . $articleCount . ' 篇文章</p></footer></body></html>';
+        $smarty = '<!doctype html><html><head><meta charset="utf-8"><title>真实页面形态 — {$year}</title></head><body>'
+            . '<header><h1>站点名称 {$year}</h1>{foreach $nav as $n}<a href="{$n.href}">{$n.label}</a>{/foreach}</header>'
+            . '<main>{foreach $articles as $a}<article id="{$a.id}"><h2>{$a.title}</h2><div class="body">{$a.body}</div>'
+            . '<p class="meta">定价 {$a.price|number_format:2} 元{if $a.featured}<strong>精选</strong>{/if}</p></article>{/foreach}</main>'
+            . '<form><label>邮箱 <input type="text" name="email" value="user@example.com"></label>'
+            . '<label>昵称 <input type="text" name="name" value="访问者 &amp; 朋友"></label>'
+            . '<button type="submit">订阅</button></form>'
+            . '<footer><p>© {$year} 站点名称 · 共 ' . $articleCount . ' 篇文章</p></footer></body></html>';
+        return new self(
+            'real-page',
+            '真实页面形态（导航/文章流/表单/页脚，转义开 + 特殊字符 + number_format，长正文）',
+            array('ZPTE' => $zpte, 'Twig' => $twig, 'Blade' => $blade, 'Smarty' => $smarty),
+            array(
+                'year' => '2026',
+                'nav' => $nav,
+                'articles' => $articles,
+            ),
+            true
+        );
+    }
+
+    /**
+     * S5 — 片段缓存能力对比（ZPTE 专属能力口径）：页面含两个 cache 块
+     * （导航 + 正文），ZPTE 经 fragment-cache 插件缓存块内容——首轮编译
+     * + 存储后，计时轮次为片段命中渲染；竞对以无缓存指令的等价模板
+     * 常规渲染（其原生无同款片段缓存标签——能力差异如实呈列，输出
+     * 逐字节一致）。模板串单引号形态（{$tailNote} 占位不被 PHP 插值）。
+     */
+    public static function fragmentPage(): self
+    {
+        $sections = array();
+        for ($i = 0; $i < 40; ++$i) {
+            $sections[] = '<section id="s' . $i . '"><h3>板块 ' . ($i + 1) . '</h3>'
+                . str_repeat('<p>板块内容段落：片段命中渲染路径与全页渲染的差异在此场景中量化。</p>', 6)
+                . '</section>';
+        }
+        $bodyHtml = implode('', $sections);
+        $navHtml = '<ul class="nav">'
+            . '<li><a href="/">首页</a></li><li><a href="/list">列表</a></li>'
+            . '<li><a href="/detail">详情</a></li><li><a href="/about">关于</a></li></ul>';
+        $tail = '<p class="tail">尾部内容 {$tailNote}</p>';
+
+        $plain = '<div class="page">' . $navHtml . '<div class="body">' . $bodyHtml . '</div>' . $tail . '</div>';
+        $zpte = '<div class="page"><!--{cache key="exp-nav" time="3600"}-->' . $navHtml . '<!--{/cache}-->'
+            . '<div class="body"><!--{cache key="exp-body" time="3600"}-->' . $bodyHtml . '<!--{/cache}--></div>'
+            . $tail . '</div>';
+
+        return new self(
+            'fragment-page',
+            '片段缓存能力对比（cache 块 ×2，转义关，40KB 级板块）',
+            array('ZPTE' => $zpte, 'Blade' => $plain, 'Smarty' => $plain, 'Twig' => $plain),
+            array('tailNote' => '片段命中口径', 'a' => true, 'items' => array('甲', '乙')),
+            false
+        );
+    }
 }

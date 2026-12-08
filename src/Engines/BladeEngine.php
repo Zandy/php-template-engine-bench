@@ -28,6 +28,7 @@ final class BladeEngine implements EngineAdapter
 {
     private string $cacheDir = '';
     private string $viewsDir = '';
+    private string $lastName = '';
     private Factory $factory;
     private BladeCompiler $compiler;
 
@@ -79,12 +80,23 @@ final class BladeEngine implements EngineAdapter
 
     public function render(array $data): string
     {
-        return $this->factory->make('bench', $data)->render();
+        return $this->factory->make($this->lastName, $data)->render();
     }
 
     public function prepare(string $tpl): void
     {
-        file_put_contents($this->viewsDir . '/bench.blade.php', $tpl);
+        // G3 场景切换修复：视图名按内容哈希唯一化——Blade isExpired 的
+        // mtime 同秒比较判「未过期」时，会把上一场景的编译产物当当前
+        // 视图服务（错内容零告警，trace 诊断证实：compiled 从未按新内容
+        // 重编译）。每场景独立视图路径 → 独立编译路径 → 零陈旧；
+        // 旧视图与旧编译文件顺带清理。
+        if (isset($this->lastName) && is_file($this->viewsDir . '/' . $this->lastName . '.blade.php')) {
+            @unlink($this->viewsDir . '/' . $this->lastName . '.blade.php');
+            @unlink($this->compiler->getCompiledPath($this->viewsDir . '/' . $this->lastName . '.blade.php'));
+        }
+        $this->lastName = 'bench_' . md5($tpl);
+        file_put_contents($this->viewsDir . '/' . $this->lastName . '.blade.php', $tpl);
+        @unlink($this->compiler->getCompiledPath($this->viewsDir . '/' . $this->lastName . '.blade.php'));
     }
 
     public function translateSynthetic(string $zpteTemplate): string

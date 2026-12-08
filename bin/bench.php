@@ -59,13 +59,15 @@ if (isset($posArgs[1])) {
     $rounds = max(3, $posArgs[1]);
 }
 
-/** All scenarios, in presentation order. */
+/** 场景清单（新增场景在此注册——real-page/fragment-page 为 2026-12-08 并发批次扩展） */
 function ptb_scenarios(int $sizeKB): array
 {
     return array(
         Scenario::textPage($sizeKB),
         Scenario::dataTable(),
         Scenario::deepNest(),
+        Scenario::realPage($sizeKB),
+        Scenario::fragmentPage(),
     );
 }
 
@@ -111,12 +113,17 @@ function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $form
     $lines = array();
     $code = 0;
     exec($cmd, $lines, $code);
+    $sums = array();
     foreach ($lines as $line) {
+        // CHECKSUM 行收集（父模式跨引擎一致性断言的数据源）
+        if (preg_match('/^CHECKSUM scenario=(\S+) md5=([0-9a-f]{32})$/', trim($line), $m)) {
+            $sums[$m[1]] = $m[2];
+        }
         if ($line !== '' && !str_starts_with($line, 'PHP Warning') && !str_starts_with($line, 'Warning')) {
             echo $line, "\n";
         }
     }
-    return $code;
+    return array('code' => $code, 'checksums' => $sums);
 }
 
 $allEngines = ptb_engines();
@@ -126,10 +133,30 @@ $checksums = array(); // scenario => engine => md5
 if ($onlyEngine === '') {
     // Parent mode: spawn one isolated subprocess per engine.
     foreach ($allEngines as $engine) {
-        $code = ptb_run_isolated($engine->name(), $sizeKB, $rounds, $format, $aged);
-        if ($code !== 0) {
-            fwrite(STDERR, "[failed] {$engine->name()} subprocess exit {$code}\n");
+        $res = ptb_run_isolated($engine->name(), $sizeKB, $rounds, $format, $aged);
+        foreach ($res['checksums'] as $scenarioName => $md5) {
+            $checksums[$scenarioName][$engine->name()] = $md5;
         }
+        if ($res['code'] !== 0) {
+            fwrite(STDERR, "[failed] {$engine->name()} subprocess exit {$res['code']}\n");
+        }
+    }
+
+    // 跨引擎输出一致性断言：同场景各引擎 md5 必须一致——不一致即
+    // 非零退出（口径：去除空白后逐字节一致；本断言是基准数字可信的
+    // 前提——某引擎渲染错内容时其计时对排名无效，必须拦截）。
+    $mismatch = 0;
+    foreach ($checksums as $scenarioName => $byEngine) {
+        $uniq = array_unique($byEngine);
+        if (count($uniq) > 1) {
+            ++$mismatch;
+            fwrite(STDERR, "[MD5 MISMATCH] scenario={$scenarioName}: "
+                . json_encode($byEngine, JSON_UNESCAPED_UNICODE) . "\n");
+        }
+    }
+    if ($mismatch > 0) {
+        fwrite(STDERR, "[failed] 跨引擎输出不一致（{$mismatch} 个场景）——基准数字不可信，见上方 MISMATCH 明细\n");
+        exit(1);
     }
     exit(0);
 }
