@@ -1,0 +1,20 @@
+{
+    "$schema": "php-template-engine-bench\/baselines-v1",
+    "note": "回归门禁基线——口径变化（默认形态\/世代戳\/机器）后必须 --record 重录",
+    "recorded_at": "2026-12-08T15:13:09+00:00",
+    "environment": {
+        "php": "8.6.0",
+        "os": "Darwin\/arm64",
+        "opcache_cli": "on",
+        "load": "4.88\/5.25\/4.9",
+        "at": "2026-12-08T15:13:09+00:00"
+    },
+    "headline_render_ms_median_200kb_9r": {
+        "ZPTE_text-page": 0.09,
+        "Twig_text-page": 0.2
+    },
+    "concurrent_renders_per_sec_6w10s2r": {
+        "ZPTE": 14678,
+        "Twig": 9337
+    }
+}

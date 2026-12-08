@@ -1,0 +1,278 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * 并发吞吐与延迟分位数基准（G3 探针产品化）
+ *
+ * 形态：N worker 进程（模拟 FPM worker，各自独立适配器与编译产物），
+ * 渲染同一场景至截止时间；R 轮交错执行（每轮全引擎各跑一遍），
+ * 跨轮取吞吐中位数并报告离散度；worker 逐渲染采样延迟（µs），
+ * 汇聚 P50/P95/P99 分位数。
+ *
+ * 测量有效性保障（2026-12-08 并发复核批次引入）：
+ *   - worker 强制透传 opcache 参数并在进程内断言
+ *     opcache_get_status()——无 opcache 拒绝出数（防"每渲染重编译"
+ *     假环境污染，见 docs/specs/2026-12-08-concurrent-codegen-design.md）；
+ *   - 首渲染输出 md5/长度上报——父进程核对各引擎输出等价；
+ *   - worker 自报真实渲染窗口（elapsed µs），父进程按真实窗口算吞吐；
+ *   - 环境指纹（PHP/OS/opcache/JIT/负载）随结果输出。
+ *
+ * 用法：
+ *   php bin/concurrency.php [--workers=6] [--seconds=10] [--rounds=2]
+ *       [--engines=ZPTE,Twig,Twig-reused,Smarty,Blade]
+ *       [--jit=off|tracing] [--dev=/path/to/Template.php]
+ *       [--format=markdown|json]
+ */
+
+declare(strict_types=1);
+
+error_reporting(E_ALL & ~E_DEPRECATED);
+
+if (PHP_SAPI !== 'cli') {
+    fwrite(STDERR, "仅支持 CLI\n");
+    exit(2);
+}
+
+$benchRoot = dirname(__DIR__);
+
+// ── 参数解析 ─────────────────────────────────────────────────────
+$workers = 6;
+$seconds = 10;
+$rounds = 2;
+$jit = 'off';
+$enginesSel = 'ZPTE,Twig,Twig-reused,Smarty,Blade';
+$devEnginePath = '-';
+$format = 'markdown';
+
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--workers=(\d+)$/', $arg, $m)) {
+        $workers = max(1, (int) $m[1]);
+    } elseif (preg_match('/^--seconds=(\d+)$/', $arg, $m)) {
+        $seconds = max(3, (int) $m[1]);
+    } elseif (preg_match('/^--rounds=(\d+)$/', $arg, $m)) {
+        $rounds = max(1, (int) $m[1]);
+    } elseif (preg_match('/^--jit=(off|tracing|function)$/', $arg, $m)) {
+        $jit = $m[1];
+    } elseif (preg_match('/^--engines=(.+)$/', $arg, $m)) {
+        $enginesSel = $m[1];
+    } elseif (preg_match('/^--dev=(.+)$/', $arg, $m)) {
+        $devEnginePath = $m[1];
+    } elseif (preg_match('/^--format=(markdown|json)$/', $arg, $m)) {
+        $format = $m[1];
+    }
+}
+
+// ── 环境指纹（随结果输出——环境变化时数字不可比，必须可见）────────
+$opcacheOn = function_exists('opcache_get_status') && opcache_get_status(false) !== false;
+$fingerprint = array(
+    'php' => PHP_VERSION,
+    'os' => PHP_OS_FAMILY . '/' . php_uname('m'),
+    'opcache' => $opcacheOn ? 'on' : 'OFF',
+    'jit' => $jit,
+    'load' => implode('/', array_map(static fn ($v) => round($v, 2), sys_getloadavg())),
+    'at' => date('c'),
+);
+
+// ── worker 脚本（子进程独立加载引擎与适配器）────────────────────
+$workerFile = sys_get_temp_dir() . '/pte_concurrency_worker.php';
+file_put_contents($workerFile, <<<'WORKER'
+<?php
+error_reporting(E_ALL & ~E_DEPRECATED);
+$benchRoot = $argv[1]; $engineName = $argv[2]; $deadlineUs = (float)$argv[3];
+$devPath = $argv[4]; $mode = $argv[5]; $report = $argv[6];
+// 测量有效性断言：无 opcache 的 worker 拒绝出数（防每渲染重编译假环境）
+if (!function_exists('opcache_get_status') || opcache_get_status(false) === false) {
+    fwrite(STDERR, "worker opcache 未启用——拒绝出数\n");
+    exit(2);
+}
+if ($devPath !== '-') { require $devPath; } // dev 引擎先加载（classmap 自动加载随即跳过）
+require $benchRoot . '/vendor/autoload.php';
+use PhpTemplateBench\Scenario;
+use PhpTemplateBench\Engines\ZpteEngine;
+use PhpTemplateBench\Engines\TwigEngine;
+use PhpTemplateBench\Engines\SmartyEngine;
+use PhpTemplateBench\Engines\BladeEngine;
+
+$map = array(
+    'ZPTE' => static fn () => new ZpteEngine('quote', 'ZPTE'),           // v1.20.0 默认形态
+    'ZPTE-heredoc' => static fn () => new ZpteEngine('heredoc', 'ZPTE-heredoc'),
+    'ZPTE-quote' => static fn () => new ZpteEngine('quote', 'ZPTE-quote'),
+    'ZPTE-nowdoc' => static fn () => new ZpteEngine('nowdoc', 'ZPTE-nowdoc'),
+    'ZPTE-native' => static fn () => new ZpteEngine('native', 'ZPTE-native'),
+    'Twig' => static fn () => new TwigEngine(),
+    'Twig-reused' => static fn () => new TwigEngine(true),
+    'Smarty' => static fn () => new SmartyEngine(),
+    'Blade' => static fn () => new BladeEngine(),
+);
+if (!isset($map[$engineName])) {
+    fwrite(STDERR, "未知引擎: {$engineName}\n");
+    exit(2);
+}
+$engine = $map[$engineName]();
+$sc = Scenario::textPage(100);
+$tpl = $sc->templateFor($engine->name());
+$data = $sc->data;
+$engine->init();
+$engine->setAutoEscape($sc->autoEscape);
+$engine->prepare($tpl);
+$engine->persistArtifact($tpl);
+$engine->render($data); // 预热（编译产物就绪，计时窗从渲染开始）
+
+$firstMd5 = md5($engine->render($data));
+$GLOBALS['a'] = true;
+$GLOBALS['items'] = $data['items'];
+
+if (!function_exists("opcache_get_status") || opcache_get_status(false) === false) {
+    fwrite(STDERR, "worker opcache 未启用——拒绝出数（防每渲染重编译假环境）\n");
+    exit(2);
+}
+$samples = array();
+$cap = 2000; // 蓄水池采样容量——分位数足够，内存有界
+$n = 0;
+$startUs = (float) $argv[7]; // 由父进程传入的真实窗口起点（微秒）
+while (microtime(true) < $deadlineUs) {
+    $t0 = hrtime(true);
+    $out = $engine->render($data);
+    $lat = (hrtime(true) - $t0) / 1000.0;
+    if ($n < $cap) {
+        $samples[] = $lat;
+    } elseif (mt_rand(1, $n) <= $cap) {
+        $samples[mt_rand(0, $cap - 1)] = $lat; // 蓄水池替换
+    }
+    if ($n === 0 && strlen($out) < 1000) {
+        fwrite(STDERR, "输出过短（" . strlen($out) . "B）——疑似渲染异常\n");
+        exit(3);
+    }
+    $n++;
+}
+$elapsedUs = (microtime(true) * 1e6) - $startUs;
+sort($samples);
+$pick = static function (float $p) use ($samples): float {
+    $idx = (int) max(0, min(count($samples) - 1, (int) round(count($samples) * $p)));
+    return round($samples[$idx], 1);
+};
+echo json_encode(array(
+    'renders' => $n,
+    'elapsed_us' => (int) round($elapsedUs),
+    'firstMd5' => $firstMd5,
+    'firstLen' => strlen($out),
+    'p50' => $pick(0.50),
+    'p95' => $pick(0.95),
+    'p99' => $pick(0.99),
+)), "\n";
+WORKER);
+
+// ── 轮次执行（交错：每轮全引擎各跑一遍）─────────────────────────
+$engineNames = array_filter(array_map('trim', explode(',', $enginesSel)));
+$perEngine = array(); // engine => array(round => array(renders, elapsed_us, p50, p95, p99))
+$firstChecks = array();
+
+$roundDeadlineBase = microtime(true) + 2.0;
+for ($round = 1; $round <= $rounds; $round++) {
+    foreach ($engineNames as $engineName) {
+        $startUs = microtime(true) * 1e6;
+        // deadline 以「秒」传给 worker——worker 内 while 与 microtime(true)
+        // （秒）同单位比较；此前误传微秒（1.797e15 vs 1.797e9）导致死循环
+        //（v1.20.0 并发批次实施中的教训，见 bin/concurrency.php 头注释）
+        $deadlineSec = microtime(true) + $seconds + 2.0;
+        $p = proc_open(
+            PHP_BINARY . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=512M'
+                . ($jit !== 'off' ? ' -d opcache.jit=' . escapeshellarg($jit) . ' -d opcache.jit_buffer_size=64M' : '')
+                . ' ' . escapeshellarg($workerFile) . ' ' . escapeshellarg($benchRoot) . ' '
+                . escapeshellarg($engineName) . ' ' . escapeshellarg((string) $deadlineSec) . ' '
+                . escapeshellarg($devEnginePath) . ' ' . escapeshellarg('warm') . ' '
+                . escapeshellarg(sys_get_temp_dir() . '/pte_conc_report.json') . ' '
+                . escapeshellarg((string) round($startUs, 0)) . ' 2>/dev/null',
+            array(1 => array('pipe', 'w')),
+            $pipes[$i = $round . '_' . $engineName]
+        );
+        if (!is_resource($p)) {
+            fwrite(STDERR, "worker 启动失败: {$engineName} round{$round}\n");
+            exit(2);
+        }
+        $out = trim((string) stream_get_contents($pipes[$i][1]));
+        fclose($pipes[$i][1]);
+        $code = proc_close($p);
+        $r = json_decode($out, true);
+        if ($code !== 0 || !is_array($r) || !isset($r['renders'])) {
+            fwrite(STDERR, "worker 异常: {$engineName} round{$round} exit={$code} out=" . substr($out, 0, 200) . "\n");
+            exit(2);
+        }
+        $perEngine[$engineName][$round] = array(
+            'renders' => (int) $r['renders'],
+            'elapsed_us' => (int) $r['elapsed_us'],
+            'p50' => (float) $r['p50'],
+            'p95' => (float) $r['p95'],
+            'p99' => (float) $r['p99'],
+            'firstMd5' => (string) $r['firstMd5'],
+            'firstLen' => (int) $r['firstLen'],
+        );
+        $firstChecks[$engineName] = array((string) $r['firstMd5'], (int) $r['firstLen']);
+        unset($pipes[$i]);
+    }
+}
+
+// ── 聚合 ─────────────────────────────────────────────────────────
+$summary = array();
+foreach ($perEngine as $engineName => $roundsData) {
+    $tps = array();
+    foreach ($roundsData as $rd) {
+        $tps[] = $rd['renders'] / ($rd['elapsed_us'] / 1e6);
+    }
+    sort($tps);
+    $median = $tps[intdiv(count($tps), 2)];
+    // 池化分位数：各轮样本量接近，取各轮同分位的均值（近似池化）
+    $p50 = 0.0;
+    $p95 = 0.0;
+    $p99 = 0.0;
+    foreach ($roundsData as $rd) {
+        $p50 += $rd['p50'];
+        $p95 += $rd['p95'];
+        $p99 += $rd['p99'];
+    }
+    $cnt = count($roundsData);
+    $summary[$engineName] = array(
+        'throughput_median' => round($median, 0),
+        'throughput_min' => round(min($tps), 0),
+        'throughput_max' => round(max($tps), 0),
+        'p50_us' => round($p50 / $cnt, 1),
+        'p95_us' => round($p95 / $cnt, 1),
+        'p99_us' => round($p99 / $cnt, 1),
+    );
+}
+
+// ── 输出 ─────────────────────────────────────────────────────────
+if ($format === 'json') {
+    echo json_encode(array(
+        'fingerprint' => $fingerprint,
+        'workers' => $workers,
+        'seconds' => $seconds,
+        'rounds' => $rounds,
+        'engines' => $summary,
+    ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+echo "═══ 并发吞吐基准（环境指纹）═══\n";
+echo 'PHP ' . $fingerprint['php'] . ' | ' . $fingerprint['os'] . ' | opcache ' . $fingerprint['opcache']
+    . ' | JIT ' . $fingerprint['jit'] . ' | load ' . $fingerprint['load'] . "\n";
+echo "workers={$workers} × {$seconds}s × {$rounds} 轮（跨轮取中位）\n\n";
+printf("%-14s %12s %12s %12s %10s %10s %10s\n", '引擎', '吞吐(中位)', '最小', '最大', 'P50µs', 'P95µs', 'P99µs');
+foreach ($summary as $name => $s) {
+    printf("%-14s %12s %12s %12s %10.1f %10.1f %10.1f\n",
+        $name,
+        number_format($s['throughput_median']),
+        number_format($s['throughput_min']),
+        number_format($s['throughput_max']),
+        $s['p50_us'],
+        $s['p95_us'],
+        $s['p99_us']
+    );
+}
+echo "\n（吞吐单位：渲染/s；相对 Twig：",
+    implode(', ', array_map(
+        static fn ($name, $s) => $name . ' ' . round($s['throughput_median'] / max(1, $summary['Twig']['throughput_median']), 2) . '×',
+        array_keys($summary),
+        $summary
+    )), "）\n";

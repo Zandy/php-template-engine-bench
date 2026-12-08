@@ -1,0 +1,181 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * 性能回归门禁（P2：持续基准回归防御）
+ *
+ * 对已入库基线（baselines.json）复测 headline 场景，超阈值即非零退出：
+ *   - ZPTE headline 渲染中位数：回归 > max-regression（默认 10%）→ FAIL
+ *   - Twig 参照列：|Δ| > reference-drift（默认 25%）→ WARN（环境漂移，
+ *     机器噪声不判 FAIL——参照列用于识别"这次跑的环境变了"）
+ *   - 并发吞吐（6 worker）：ZPTE 回归 > max-regression → FAIL
+ *
+ * 用法：
+ *   php bin/bench-gate.php                 # 对基线复测并出裁决
+ *   php bin/bench-gate.php --record        # 以本次实测重录基线（发版时用）
+ *   php bin/bench-gate.php --max-regression=10
+ *
+ * 前置：baselines.json 必须在【测量口径与代码状态一致】时用 --record 生成；
+ * 口径变化（引擎默认形态/编译器世代戳/机器更换）后必须重录。
+ */
+
+declare(strict_types=1);
+
+error_reporting(E_ALL & ~E_DEPRECATED);
+
+if (PHP_SAPI !== 'cli') {
+    fwrite(STDERR, "仅支持 CLI\n");
+    exit(2);
+}
+
+$benchRoot = dirname(__DIR__);
+$baselineFile = $benchRoot . '/baselines.json';
+$maxRegression = 10.0; // %
+$referenceDrift = 25.0; // %
+$record = in_array('--record', $argv, true);
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--max-regression=([\d.]+)$/', $arg, $m)) {
+        $maxRegression = (float) $m[1];
+    }
+}
+
+$phpFlags = '-d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=512M';
+
+/** 跑 bench 单引擎 200KB×9 轮，返回 scenario => render 中位（ms） */
+function runHeadline(string $engine): array
+{
+    global $phpFlags;
+    $cmd = PHP_BINARY . " {$phpFlags} " . escapeshellarg(__DIR__ . '/bench.php')
+        . ' 200 9 --engine=' . escapeshellarg($engine) . ' --format=markdown 2>/dev/null';
+    $out = shell_exec($cmd);
+    if ($out === null || $out === '') {
+        return array();
+    }
+    $res = array();
+    foreach (explode("\n", $out) as $line) {
+        // | text-page | ZPTE | v1.19.0 | 4.18 | 0.08 | 0 | 114KB |
+        if (preg_match('/^\|\s*(\S+)\s*\|\s*\S+\s*\|\s*\S+\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|/', $line, $m)) {
+            $res[$m[1]] = (float) $m[3]; // 渲染中位（列 5）
+        }
+    }
+    return $res;
+}
+
+/** 并发吞吐（6 worker × 10s × 2 轮中位） */
+function runConcurrent(string $engine): ?float
+{
+    global $phpFlags;
+    $cmd = PHP_BINARY . " {$phpFlags} " . escapeshellarg(__DIR__ . '/concurrency.php')
+        . ' --workers=6 --seconds=10 --rounds=2 --engines=' . escapeshellarg($engine)
+        . ' --format=json 2>/dev/null';
+    $out = shell_exec($cmd);
+    $j = json_decode((string) $out, true);
+    return is_array($j) && isset($j['engines'][$engine]['throughput_median'])
+        ? (float) $j['engines'][$engine]['throughput_median']
+        : null;
+}
+
+function envFingerprint(): array
+{
+    return array(
+        'php' => PHP_VERSION,
+        'os' => PHP_OS_FAMILY . '/' . php_uname('m'),
+        'opcache_cli' => (function_exists('opcache_get_status') && opcache_get_status(false) !== false) ? 'on' : 'off',
+        'load' => implode('/', array_map(static fn ($v) => round($v, 2), sys_getloadavg())),
+        'at' => date('c'),
+    );
+}
+
+// ── 实测（headline 两引擎 + 并发两引擎）─────────────────────────
+echo "bench-gate：复测 headline + 并发（200KB × 9 轮 / 6 worker × 10s × 2 轮）\n";
+$measured = array(
+    'headline' => array(
+        'ZPTE' => runHeadline('ZPTE'),
+        'Twig' => runHeadline('Twig'),
+    ),
+    'concurrent' => array(
+        'ZPTE' => runConcurrent('ZPTE'),
+        'Twig' => runConcurrent('Twig'),
+    ),
+);
+$fingerprint = envFingerprint();
+
+if ($record) {
+    $payload = array(
+        '$schema' => 'php-template-engine-bench/baselines-v1',
+        'note' => '回归门禁基线——口径变化（默认形态/世代戳/机器）后必须 --record 重录',
+        'recorded_at' => date('c'),
+        'environment' => $fingerprint,
+        'headline_render_ms_median_200kb_9r' => array(
+            'ZPTE_text-page' => $measured['headline']['ZPTE']['text-page'] ?? null,
+            'Twig_text-page' => $measured['headline']['Twig']['text-page'] ?? null,
+        ),
+        'concurrent_renders_per_sec_6w10s2r' => array(
+            'ZPTE' => $measured['concurrent']['ZPTE'],
+            'Twig' => $measured['concurrent']['Twig'],
+        ),
+    );
+    file_put_contents($baselineFile, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n");
+    echo "基线已重录 → baselines.json\n";
+    echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
+    exit(0);
+}
+
+// ── 基线比对 ─────────────────────────────────────────────────────
+if (!is_file($baselineFile)) {
+    fwrite(STDERR, "baselines.json 不存在——首次使用请 --record 重录基线\n");
+    exit(2);
+}
+$baseline = json_decode((string) file_get_contents($baselineFile), true);
+$head = $baseline['headline_render_ms_median_200kb_9r'] ?? array();
+$conc = $baseline['concurrent_renders_per_sec_6w10s2r'] ?? array();
+
+$fail = 0;
+$warn = 0;
+echo "\n── 裁决（回归阈值 {$maxRegression}% / 参照漂移 {$referenceDrift}%）──\n";
+
+// ZPTE headline 三场景逐项
+$zHead = $measured['headline']['ZPTE'];
+foreach (array('text-page', 'data-table', 'deep-nest') as $scenario) {
+    $b = $head['ZPTE_text-page'] ?? null; // 基线只录 text-page 作门禁锚点
+    $m = $zHead[$scenario] ?? null;
+    if ($scenario !== 'text-page' || $b === null || $m === null || $b <= 0) {
+        continue;
+    }
+    $delta = ($m - $b) / $b * 100.0;
+    $verdict = $delta > $maxRegression ? 'FAIL' : 'PASS';
+    if ($verdict === 'FAIL') {
+        $fail++;
+    }
+    printf("ZPTE %s 渲染: 基线 %.3f → 实测 %.3f ms（%+.1f%%）→ %s\n", $scenario, $b, $m, $delta, $verdict);
+}
+
+// Twig 参照列（环境漂移检测——不判 FAIL）
+$tB = $head['Twig_text-page'] ?? null;
+$tM = $measured['headline']['Twig']['text-page'] ?? null;
+if ($tB !== null && $tB > 0 && $tM !== null) {
+    $delta = ($tM - $tB) / $tB * 100.0;
+    $verdict = abs($delta) > $referenceDrift ? 'WARN(环境漂移)' : 'PASS';
+    if (abs($delta) > $referenceDrift) {
+        $warn++;
+    }
+    printf("Twig %s 渲染参照: 基线 %.3f → 实测 %.3f ms（%+.1f%%）→ %s\n", 'text-page', $tB, $tM, $delta, $verdict);
+}
+
+// ZPTE 并发吞吐
+$cB = $conc['ZPTE'] ?? null;
+$cM = $measured['concurrent']['ZPTE'] ?? null;
+if ($cB !== null && $cB > 0 && $cM !== null) {
+    $delta = ($cM - $cB) / $cB * 100.0;
+    $verdict = $delta < -$maxRegression ? 'FAIL' : 'PASS';
+    if ($verdict === 'FAIL') {
+        $fail++;
+    }
+    printf("ZPTE 并发吞吐: 基线 %.0f → 实测 %.0f 渲染/s（%+.1f%%）→ %s\n", $cB, $cM, $delta, $verdict);
+} else {
+    echo "并发吞吐: 未测得（跳过）\n";
+}
+
+echo "\n裁决: {$fail} FAIL / {$warn} WARN\n";
+exit($fail > 0 ? 1 : 0);
