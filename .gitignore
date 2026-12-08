@@ -1,3 +1,6 @@
 /vendor/
 /composer.lock.bak
 .DS_Store
+
+# 性能趋势轨迹（机器本地累积，不入库；baselines.json 才是门禁锚点）
+results/history.jsonl
