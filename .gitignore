@@ -5,5 +5,3 @@
 # 性能趋势轨迹（机器本地累积，不入库；baselines.json 才是门禁锚点）
 results/history.jsonl
 
-# 临时文件规范：代理/调试产生的临时物放 .tmp/（或系统 /tmp），禁止落仓库根
-.tmp/
