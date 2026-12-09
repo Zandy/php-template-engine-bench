@@ -456,4 +456,45 @@ final class Scenario
         );
         return $sc;
     }
+
+    /**
+     * S8 — i18n 能力对比：ZPTE 渲染期 ICU 复数决策（trans 指令，standalone
+     * 语义，locale=ru 类别可见：多/一/少 六档选形）+ number_format 过滤器；
+     * 竞对（Twig/Smarty/Blade）无内置 i18n——以等价预解析标签对比（能力
+     * 差异如实呈列，fragment-page 先例）。标签值经 ZPTE ICU 实测提取固化：
+     * n=0→多(ru many) 1→one 2/3→few 7→many 21→one（CLDR slavic 规则）。
+     * 跨引擎输出经去空白 md5 断言等价（五引擎验证一致）。
+     */
+    public static function i18nPage(): self
+    {
+        $items = array(
+            array('name' => '甲', 'n' => 0, 'price' => 1234.5, 'label' => '多·0 件'),
+            array('name' => '乙', 'n' => 1, 'price' => 99.0, 'label' => '一·1 件'),
+            array('name' => '丙', 'n' => 2, 'price' => 8.75, 'label' => '少·2 件'),
+            array('name' => '丁', 'n' => 3, 'price' => 1000000.0, 'label' => '少·3 件'),
+            array('name' => '戊', 'n' => 7, 'price' => 42.0, 'label' => '多·7 件'),
+            array('name' => '己', 'n' => 21, 'price' => 500.5, 'label' => '一·21 件'),
+        );
+
+        $zpte = '<div class="page"><h1>多语言清单</h1><ul>'
+            . '<!--{foreach $items as $it}--><li>{$it[\'name\']}：<!--{trans key="items" locale="ru" count="$it[\'n\']" zero="零·%d 件" one="一·%d 件" two="二·%d 件" few="少·%d 件" many="多·%d 件" other="其他·%d 件"}--> — {$it[\'price\']|number_format:2} 元</li><!--{/foreach}-->'
+            . '</ul></div>';
+        $twig = '<div class="page"><h1>多语言清单</h1><ul>'
+            . '{% for it in items %}<li>{{ it.name }}：{{ it.label }} — {{ it.price|number_format(2) }} 元</li>{% endfor %}'
+            . '</ul></div>';
+        $smarty = '<div class="page"><h1>多语言清单</h1><ul>'
+            . '{foreach $items as $it}<li>{$it.name}：{$it.label} — {$it.price|number_format:2} 元</li>{/foreach}'
+            . '</ul></div>';
+        $blade = '<div class="page"><h1>多语言清单</h1><ul>'
+            . '@foreach($items as $it)<li>{{ $it[\'name\'] }}：{{ $it[\'label\'] }} — {{ number_format($it[\'price\'], 2) }} 元</li>@endforeach'
+            . '</ul></div>';
+
+        return new self(
+            'i18n-page',
+            'i18n 能力对比（ZPTE 渲染期 ICU 复数决策 trans 指令；竞对等价预解析标签——能力差异如实呈列）',
+            array('ZPTE' => $zpte, 'Blade' => $blade, 'Smarty' => $smarty, 'Twig' => $twig),
+            array('items' => $items),
+            false
+        );
+    }
 }

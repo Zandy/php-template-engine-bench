@@ -21,7 +21,7 @@ declare(strict_types=1);
  * 用法：
  *   php bin/concurrency.php [--workers=6] [--seconds=10] [--rounds=2]
  *       [--engines=ZPTE,Twig,Twig-reused,Smarty,Blade]
- *       [--kb=100] [--scenario=text-page|data-table|deep-nest|real-page|fragment-page|inheritance-page|component-page]
+ *       [--kb=100] [--scenario=text-page|data-table|deep-nest|real-page|fragment-page|inheritance-page|component-page|i18n-page]
  *       [--jit=off|tracing] [--dev=/path/to/Template.php]
  *       [--format=markdown|json]
  *
@@ -89,7 +89,7 @@ $fingerprint = array(
 );
 
 // 场景名校验（worker match 的 default 兜底前的显式拒绝，防拼写静默落默认）
-$knownScenarios = array('text-page', 'data-table', 'deep-nest', 'real-page', 'fragment-page', 'inheritance-page', 'component-page');
+$knownScenarios = array('text-page', 'data-table', 'deep-nest', 'real-page', 'fragment-page', 'inheritance-page', 'component-page', 'i18n-page');
 if (!in_array($scenarioSel, $knownScenarios, true)) {
     fwrite(STDERR, "未知场景: {$scenarioSel}（可选: " . implode(', ', $knownScenarios) . "）\n");
     exit(2);
@@ -145,6 +145,7 @@ $sc = match ($scenarioName) {
     'fragment-page' => Scenario::fragmentPage(),
     'inheritance-page' => Scenario::inheritancePage(),
     'component-page' => Scenario::componentPage(),
+    'i18n-page' => Scenario::i18nPage(),
     default => Scenario::textPage($kb),
 };
 $tpl = $sc->templateFor($engine->name());

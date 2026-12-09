@@ -70,6 +70,7 @@ function ptb_scenarios(int $sizeKB): array
         Scenario::fragmentPage(),
         Scenario::inheritancePage(),
         Scenario::componentPage(),
+        Scenario::i18nPage(),
     );
 }
 

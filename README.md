@@ -34,6 +34,7 @@ All competitor versions are the latest stable at the time of the run
 | `fragment-page` | Fragment-cache capability contrast (ZPTE `cache` blocks ×2; competitors render the equivalent template) | 40 sections |
 | `inheritance-page` | Template inheritance, same semantics (extends/block: full replace + `parent` + append — each engine's idiom) | base + child template |
 | `component-page` | Components/partials (include-with-scope: alert ×2 + list — each engine's idiom) | 2 alerts + 3 items |
+| `i18n-page` | i18n capability contrast (ZPTE render-time ICU plural via `trans`; competitors render equivalent pre-resolved labels — the gap is presented honestly) | 6 items, ru CLDR categories |
 
 Every scenario is translated 1:1 into each engine's syntax. The runner
 asserts **cross-engine output equality**: after stripping insignificant
@@ -273,6 +274,7 @@ English（页内上方英文档）：README.md
 | `fragment-page` | 片段缓存能力对比（ZPTE cache 块 ×2；竞对等价常规渲染） | 40 板块 |
 | `inheritance-page` | 模板继承同语义（extends/block：全替换 + parent + append，四引擎惯用法） | 基模板 + 子模板 |
 | `component-page` | 组件/部件（include 传作用域：alert ×2 + 列表，四引擎惯用法） | 2 告警 + 3 项 |
+| `i18n-page` | i18n 能力对比（ZPTE 渲染期 ICU 复数决策 trans 指令；竞对等价预解析标签——能力差异如实呈列） | 6 项，ru CLDR 六类别 |
 
 每个场景 1:1 翻译为各引擎语法。运行器强制**跨引擎输出一致性校验**：
 去除空白后，全部引擎（含 ZPTE 四形态）对同一场景必须产出逐字节一致的内容（每场景打印
