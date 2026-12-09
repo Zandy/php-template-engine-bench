@@ -69,6 +69,25 @@ English: [methodology.md](methodology.md)
 （quote 形态、`strict` 新鲜度）——opt-in 的 `tpl_freshness_mode=fast`
 从不进 headline 数字。
 
+## 并发（bin/concurrency.php）
+
+每引擎每轮 N 个 worker 进程——真 fan-out：每 worker 独立进程、独立
+适配器与编译产物，模拟 FPM worker 池。聚合语义：
+
+- **计时窗**：取最慢 worker 的全生命周期（保守口径）；各 worker
+  渲染数求和 → 吞吐。
+- **分位数**：各 worker 的 P50/P95/P99 等权均值（近似池化——与
+  跨轮池化同一近似级）。
+- **轮次**：交错执行——每轮将所选引擎各跑一遍，报跨轮中位数。
+- **有效性保障**：worker 进程内强制断言 opcache-on（无 opcache
+  拒绝出数）；跨引擎输出等价断言 = 去空白首渲染 md5——精确复用本
+  文档比对口径（长度仅作展示）。
+- **维度**：`--kb` 缩放 text-page/real-page；`--scenario` 切换场景。
+  尺寸与场景纳入环境指纹——跨尺寸/场景结果**不可比**。
+- **合理性锚点**：空闲机器上 N worker 应把吞吐推高约 N×；做不到
+  则 fan-out 是虚构的（该事故真实发生过，见 docs/lessons.md
+  第 8 课）。
+
 ## 环境矩阵（Environment Matrix）
 
 每个场景在**六套环境**中各实测一遍（绝不跨环境推算）：

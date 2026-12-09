@@ -101,7 +101,9 @@ file_put_contents($workerFile, <<<'WORKER'
 <?php
 error_reporting(E_ALL & ~E_DEPRECATED);
 $benchRoot = $argv[1]; $engineName = $argv[2]; $deadlineUs = (float)$argv[3];
-$devPath = $argv[4]; $mode = $argv[5]; $report = $argv[6];
+$devPath = $argv[4];
+// argv[5]/argv[6] 为历史遗留占位（早期设计的 mode/report 概念从未实现，
+// 第四轮查漏补缺按第 8 课规则清理：协议位保留、传 '-'，不再假赋值）
 $kb = max(20, (int)($argv[8] ?? 100)); // 场景尺寸（KB），父进程 --kb 透传
 $scenarioName = (string)($argv[9] ?? 'text-page'); // 场景名，父进程 --scenario 透传
 // 测量有效性断言：无 opcache 的 worker 拒绝出数（防每渲染重编译假环境）
@@ -228,8 +230,9 @@ for ($round = 1; $round <= $rounds; $round++) {
                     . ($jit !== 'off' ? ' -d opcache.jit=' . escapeshellarg($jit) . ' -d opcache.jit_buffer_size=64M' : '')
                     . ' ' . escapeshellarg($workerFile) . ' ' . escapeshellarg($benchRoot) . ' '
                     . escapeshellarg($engineName) . ' ' . escapeshellarg((string) $deadlineSec) . ' '
-                    . escapeshellarg($devEnginePath) . ' ' . escapeshellarg('warm') . ' '
-                    . escapeshellarg(sys_get_temp_dir() . '/pte_conc_report.json') . ' '
+                    . escapeshellarg($devEnginePath) . ' '
+                    . escapeshellarg('-') . ' ' // argv[5] 占位：mode 概念未实现（第四轮清理）
+                    . escapeshellarg('-') . ' ' // argv[6] 占位：report 文件概念未实现
                     . escapeshellarg((string) round($startUs, 0)) . ' '
                     . escapeshellarg((string) $kb) . ' '
                     . escapeshellarg($scenarioSel) . ' 2>/dev/null',

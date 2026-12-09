@@ -86,6 +86,31 @@ production steady state without it). ZPTE itself runs stock defaults
 (quote form, `strict` freshness) — the opt-in `tpl_freshness_mode=fast`
 is never used in headline numbers.
 
+## Concurrency (bin/concurrency.php)
+
+N worker processes per engine per round — true fan-out: each worker is
+an independent process with its own adapter and compiled artifact,
+simulating an FPM worker pool. Aggregation semantics:
+
+- **Window**: the slowest worker's full lifetime (conservative);
+  renders summed across workers → throughput.
+- **Percentiles**: per-worker P50/P95/P99 averaged with equal weights
+  (approximate pooling — the same approximation level as the
+  cross-round pooling).
+- **Rounds**: interleaved — each round runs every selected engine once;
+  the cross-round median is reported.
+- **Validity guards**: workers enforce opcache-on in-process (a worker
+  without opcache refuses to publish); cross-engine output equality is
+  asserted via whitespace-stripped first-render md5 — exactly this
+  document's comparison scope (length is reporting-only).
+- **Dimensions**: `--kb` scales text-page/real-page; `--scenario`
+  selects the scenario. Size and scenario are part of the environment
+  fingerprint — results across sizes/scenarios are **not** comparable.
+- **Sanity anchor**: on an idle machine, N workers must raise
+  throughput by roughly N×; if they do not, the fan-out is fictional
+  (this exact failure occurred and is documented in
+  docs/lessons.md Lesson 8).
+
 ## Environment Matrix
 
 Every scenario runs in **six environments**, all measured (never

@@ -1,13 +1,14 @@
 {
-    "$schema": "php-template-engine-bench\/baselines-v1",
-    "note": "回归门禁基线——口径变化（默认形态\/世代戳\/机器）后必须 --record 重录",
+    "$schema": "php-template-engine-bench/baselines-v1",
+    "note": "回归门禁基线——口径变化（默认形态/世代戳/机器）后必须 --record 重录",
     "recorded_at": "2026-12-09T05:21:16+00:00",
     "environment": {
         "php": "8.6.0",
-        "os": "Darwin\/arm64",
+        "os": "Darwin/arm64",
         "opcache_cli": "on",
-        "load": "12.71\/7.32\/4.84",
-        "at": "2026-12-09T05:21:16+00:00"
+        "load": "12.71/7.32/4.84",
+        "at": "2026-12-09T05:21:16+00:00",
+        "record_note": "负载 12.7 时录制——机器安静后建议重录更干净锚点"
     },
     "headline_render_ms_median_200kb_9r": {
         "ZPTE_text-page": 0.09,
@@ -16,5 +17,6 @@
     "concurrent_renders_per_sec_6w10s2r": {
         "ZPTE": 52188,
         "Twig": 41871
-    }
+    },
+    "concurrency_semantics": "true-fanout-N-proc（2026-12-09 起；此前 6w 键值为单 worker，见 lessons 第 8 课）"
 }
