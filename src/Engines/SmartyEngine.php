@@ -55,12 +55,23 @@ final class SmartyEngine implements EngineAdapter
         $this->smarty->escape_html = true;    // 与 Twig/ZPTE 转义口径对齐
     }
 
-    public function prepare(string $tpl): void
+    public function prepareAux(array $files): void
+    {
+        // 基模板/部件写入 Smarty 模板目录（子模板编译期读源合并）
+        foreach ($files as $name => $content) {
+            file_put_contents($this->viewsDir . $name, $content);
+        }
+    }
+
+    public function prepare(string $tpl, array $data = array()): void
     {
         // Warm render: write the steady-state template and fetch once.
+        // 暖渲染用真实场景数据（空则占位兜底）——与 ZPTE 侧修复同因：
+        // 占位数据对「元素为数组」的形态会执行期报错
         file_put_contents($this->viewsDir . 'bench_latest.tpl', $tpl);
-        $this->smarty->assign('a', true);
-        $this->smarty->assign('items', array('x'));
+        foreach ($data === array() ? array('a' => true, 'items' => array('x')) : $data as $k => $v) {
+            $this->smarty->assign($k, $v);
+        }
         $this->smarty->fetch('bench_latest.tpl');
     }
 
@@ -102,7 +113,7 @@ final class SmartyEngine implements EngineAdapter
         return str_replace('{$it}', '{$it}', $s);
     }
 
-    public function persistArtifact(string $translated): void
+    public function persistArtifact(string $translated, array $data = array()): void
     {
         // compile() persisted the compiled artifact via fetch — no-op.
     }

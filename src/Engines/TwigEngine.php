@@ -70,7 +70,16 @@ final class TwigEngine implements EngineAdapter
         ));
     }
 
-    public function prepare(string $tpl): void
+    public function prepareAux(array $files): void
+    {
+        // 继承基模板注册进 ArrayLoader（子模板编译期解析父模板）；
+        // 磁盘缓存键含源码哈希，跨场景天然隔离
+        foreach ($files as $name => $content) {
+            $this->loader->setTemplate($name, $content);
+        }
+    }
+
+    public function prepare(string $tpl, array $data = array()): void
     {
         $this->loader->setTemplate($this->tplName, $tpl);
         // 场景切换：共享 Environment 按模板名缓存编译类——必须失效重建，
@@ -110,7 +119,7 @@ final class TwigEngine implements EngineAdapter
         return str_replace('{$it}', '{{ it }}', $s);
     }
 
-    public function persistArtifact(string $translated): void
+    public function persistArtifact(string $translated, array $data = array()): void
     {
         // compile() already persisted the compiled class on disk — no-op.
     }

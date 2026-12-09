@@ -30,6 +30,10 @@ All competitor versions are the latest stable at the time of the run
 | `text-page` | 200KB static-heavy page + simple loop — the "static document" shape | 8 items |
 | `data-table` | 200-row product table — auto-escape ON, filter chains, field access | 200 entities |
 | `deep-nest` | 3-level nested loops (departments→teams→members→tasks) + inner conditions | 30×4×6×3 tree |
+| `real-page` | Real-page shape: nav/article stream/form/footer, escaping ON + special chars + `number_format` | long-body data-driven |
+| `fragment-page` | Fragment-cache capability contrast (ZPTE `cache` blocks ×2; competitors render the equivalent template) | 40 sections |
+| `inheritance-page` | Template inheritance, same semantics (extends/block: full replace + `parent` + append — each engine's idiom) | base + child template |
+| `component-page` | Components/partials (include-with-scope: alert ×2 + list — each engine's idiom) | 2 alerts + 3 items |
 
 Every scenario is translated 1:1 into each engine's syntax. The runner
 asserts **cross-engine output equality**: after stripping insignificant
@@ -265,6 +269,10 @@ English（页内上方英文档）：README.md
 | `text-page` | 200KB 静态为主页面 + 简单循环——"静态文档"形态 | 8 项 |
 | `data-table` | 200 行商品表格——auto_escape 开、过滤器链、字段访问 | 200 个实体 |
 | `deep-nest` | 3 层嵌套循环（部门→团队→成员→任务）+ 内嵌条件 | 30×4×6×3 树 |
+| `real-page` | 真实页面形态：导航/文章流/表单/页脚，转义开 + 特殊字符 + number_format | 长正文数据驱动 |
+| `fragment-page` | 片段缓存能力对比（ZPTE cache 块 ×2；竞对等价常规渲染） | 40 板块 |
+| `inheritance-page` | 模板继承同语义（extends/block：全替换 + parent + append，四引擎惯用法） | 基模板 + 子模板 |
+| `component-page` | 组件/部件（include 传作用域：alert ×2 + 列表，四引擎惯用法） | 2 告警 + 3 项 |
 
 每个场景 1:1 翻译为各引擎语法。运行器强制**跨引擎输出一致性校验**：
 去除空白后，全部引擎（含 ZPTE 四形态）对同一场景必须产出逐字节一致的内容（每场景打印
@@ -277,7 +285,7 @@ md5）。只校验自己输出的基准不叫基准。
 （macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）
 
 摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
-四产物语法形态参测（quote=默认（v1.20.0 起，并发吞吐 +96%）、native、
+四产物语法形态参测（quote=默认（v1.20.0 起）、native、
 nowdoc、heredoc=BC 可选），四形态
 渲染输出逐字节一致：
 

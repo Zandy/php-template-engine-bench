@@ -68,6 +68,8 @@ function ptb_scenarios(int $sizeKB): array
         Scenario::deepNest(),
         Scenario::realPage($sizeKB),
         Scenario::fragmentPage(),
+        Scenario::inheritancePage(),
+        Scenario::componentPage(),
     );
 }
 

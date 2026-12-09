@@ -30,12 +30,18 @@ final class BenchRunner
 
         $engine->init();
         $engine->setAutoEscape($scenario->autoEscape);
-        $engine->prepare($tpl);
+        // 多文件场景（继承/组件）：辅助模板先于主模板写入——loader
+        // 编译期解析父模板/部件（Twig prepare 内即 load 子模板）
+        $aux = $scenario->auxTemplatesFor($engine->name());
+        if ($aux !== array()) {
+            $engine->prepareAux($aux);
+        }
+        $engine->prepare($tpl, $data);
 
         // Warm round (opcache / disk cache / autoloader)
         $engine->clearCompiledArtifacts();
         $engine->compile($tpl, 'warm');
-        $engine->persistArtifact($tpl);
+        $engine->persistArtifact($tpl, $data);
         $engine->render($data);
 
         if ($aged) {
@@ -85,7 +91,7 @@ final class BenchRunner
         //    见 docs/methodology.md CPU 口径节）。逐轮 getrusage 增量在
         //    macOS 上具 µs 分辨率（剖析探针验证），采样开销可忽略。
         //    采样窗从 persistArtifact 之后起——编译/落盘 CPU 不计入渲染口径）──
-        $engine->persistArtifact($tpl);
+        $engine->persistArtifact($tpl, $data);
         $cpuMs = array();
         $ruDeltaMs = static function (array $a, array $b): float {
             // PHP getrusage 返回扁平点号键（ru_utime.tv_sec 形态，非嵌套数组）

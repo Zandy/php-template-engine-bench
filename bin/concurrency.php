@@ -21,7 +21,7 @@ declare(strict_types=1);
  * 用法：
  *   php bin/concurrency.php [--workers=6] [--seconds=10] [--rounds=2]
  *       [--engines=ZPTE,Twig,Twig-reused,Smarty,Blade]
- *       [--kb=100] [--scenario=text-page|data-table|deep-nest|real-page|fragment-page]
+ *       [--kb=100] [--scenario=text-page|data-table|deep-nest|real-page|fragment-page|inheritance-page|component-page]
  *       [--jit=off|tracing] [--dev=/path/to/Template.php]
  *       [--format=markdown|json]
  *
@@ -89,7 +89,7 @@ $fingerprint = array(
 );
 
 // 场景名校验（worker match 的 default 兜底前的显式拒绝，防拼写静默落默认）
-$knownScenarios = array('text-page', 'data-table', 'deep-nest', 'real-page', 'fragment-page');
+$knownScenarios = array('text-page', 'data-table', 'deep-nest', 'real-page', 'fragment-page', 'inheritance-page', 'component-page');
 if (!in_array($scenarioSel, $knownScenarios, true)) {
     fwrite(STDERR, "未知场景: {$scenarioSel}（可选: " . implode(', ', $knownScenarios) . "）\n");
     exit(2);
@@ -143,14 +143,20 @@ $sc = match ($scenarioName) {
     'deep-nest' => Scenario::deepNest(),
     'real-page' => Scenario::realPage($kb),
     'fragment-page' => Scenario::fragmentPage(),
+    'inheritance-page' => Scenario::inheritancePage(),
+    'component-page' => Scenario::componentPage(),
     default => Scenario::textPage($kb),
 };
 $tpl = $sc->templateFor($engine->name());
 $data = $sc->data;
 $engine->init();
 $engine->setAutoEscape($sc->autoEscape);
-$engine->prepare($tpl);
-$engine->persistArtifact($tpl);
+$aux = $sc->auxTemplatesFor($engine->name());
+if ($aux !== array()) {
+    $engine->prepareAux($aux); // 继承/组件场景：基模板先于子模板写入
+}
+$engine->prepare($tpl, $data);
+$engine->persistArtifact($tpl, $data);
 $engine->render($data); // 预热（编译产物就绪，计时窗从渲染开始）
 
 $firstMd5 = md5(preg_replace('/\s+/', '', $engine->render($data)));
@@ -178,7 +184,7 @@ while (microtime(true) < $deadlineUs) {
     } elseif (mt_rand(1, $n) <= $cap) {
         $samples[mt_rand(0, $cap - 1)] = $lat; // 蓄水池替换
     }
-    if ($n === 0 && strlen($out) < 1000) {
+    if ($n === 0 && strlen($out) < 100) {
         fwrite(STDERR, "输出过短（" . strlen($out) . "B）——疑似渲染异常\n");
         exit(3);
     }
@@ -376,15 +382,29 @@ foreach ($summary as $name => $s) {
     );
 }
 // 相对基准：两 Twig 变体中 throughput 更快者（methodology「竞对公平性」：
-// 相对列按最快竞对形态解读，避免拿朴素 Twig 作分母显得偏高）
-$relBase = 'Twig';
-if (isset($summary['Twig-reused']) && $summary['Twig-reused']['throughput_median'] > $summary['Twig']['throughput_median']) {
-    $relBase = 'Twig-reused';
+// 相对列按最快竞对形态解读，避免拿朴素 Twig 作分母显得偏高）；所选
+// 引擎集合不含 Twig 变体时退化为集合内吞吐最高者（第四轮冒烟咬出：
+// --engines=ZPTE,Blade 时旧逻辑对 $summary['Twig'] 取 null 下标）
+$relBase = null;
+foreach (array('Twig-reused', 'Twig') as $cand) {
+    if (isset($summary[$cand])) {
+        $relBase = $cand;
+        break;
+    }
 }
-echo "\n（吞吐单位：渲染/s；相对 Twig 最快形态「{$relBase}」：",
-    implode(', ', array_map(
-        static fn ($name, $s) => $name . ' ' . round($s['throughput_median'] / max(1, $summary[$relBase]['throughput_median']), 2) . '×',
-        array_keys($summary),
-        $summary
-    )), "）\n";
+if ($relBase === null) {
+    foreach ($summary as $name => $s) {
+        if ($relBase === null || $s['throughput_median'] > $summary[$relBase]['throughput_median']) {
+            $relBase = $name;
+        }
+    }
+    echo "\n（吞吐单位：渲染/s；相对集合内最快「{$relBase}」：";
+} else {
+    echo "\n（吞吐单位：渲染/s；相对 Twig 最快形态「{$relBase}」：";
+}
+echo implode(', ', array_map(
+    static fn ($name, $s) => $name . ' ' . round($s['throughput_median'] / max(1, $summary[$relBase]['throughput_median']), 2) . '×',
+    array_keys($summary),
+    $summary
+)), "）\n";
 echo '跨引擎输出等价: md5=' . $firstChecks[$refName][0] . '（' . number_format($firstChecks[$refName][1]) . "B）\n";

@@ -42,6 +42,27 @@ final class Scenario
     }
 
     /**
+     * @return array<string,string> 辅助模板 name => source（基模板/部件），
+     *         供多文件场景（继承/组件）使用；按引擎方言区分。BenchRunner
+     *         在 prepare() 之前经 prepareAux() 写入——loader 在编译期
+     *         解析父模板。单文件场景恒为空数组。
+     */
+    public function auxTemplatesFor(string $engineName): array
+    {
+        if ($this->auxTemplates === array()) {
+            return array();
+        }
+        if (isset($this->auxTemplates[$engineName])) {
+            return $this->auxTemplates[$engineName];
+        }
+        $base = strtok($engineName, '-');
+        return $this->auxTemplates[$base] ?? array();
+    }
+
+    /** 多文件场景的辅助模板（工厂方法填充；继承/组件场景） */
+    private array $auxTemplates = array();
+
+    /**
      * S1 — text-heavy page: static heredoc chunks + one simple loop.
      * Exercises: static output volume, simple loop, escape OFF (ZPTE
      * default; Twig/Smarty/Blade escape but the data contains no
@@ -307,5 +328,132 @@ final class Scenario
             array('tailNote' => '片段命中口径', 'a' => true, 'items' => array('甲', '乙')),
             false
         );
+    }
+
+    /**
+     * S6 — 模板继承（同语义四引擎对比）。基模板 + 子模板：header 全替换、
+     * content 用 parent 保留父块、footer append 追加——覆盖继承三机制。
+     * ZPTE 侧依赖模板继承插件（ZpteEngine::init 已加载）。
+     * 跨引擎输出经去空白 md5 断言等价（五引擎验证一致）。
+     */
+    public static function inheritancePage(): self
+    {
+        $data = array(
+            'title' => '演示站',
+            'items' => array(
+                array('name' => '甲', 'cat' => '分类一'),
+                array('name' => '乙', 'cat' => '分类二'),
+                array('name' => '丙', 'cat' => '分类三'),
+            ),
+        );
+
+        $zpteBase = '<!doctype html><html><head><meta charset="utf-8"><title>继承布局 — {$title}</title></head><body>'
+            . '<!--{block name="header"}--><header><h1>{$title}</h1><nav><a href="/">首页</a><a href="/list">列表</a></nav></header><!--{/block}-->'
+            . '<main><!--{block name="content"}--><p>父模板默认段落</p><!--{/block}--></main>'
+            . '<!--{block name="footer"}--><footer><p>页脚</p></footer><!--{/block}-->'
+            . '</body></html>';
+        $zpteChild = '<!--{extends base.htm}-->'
+            . '<!--{block name="header"}--><header><h1>{$title}</h1><nav><a href="/">首页</a><a href="/list">列表</a><a href="/search">搜索</a></nav></header><!--{/block}-->'
+            . '<!--{block name="content"}--><h2>文章列表</h2><ul><!--{foreach $items as $it}--><li>{$it[\'name\']} / {$it[\'cat\']}</li><!--{/foreach}--></ul><p>子模板附加说明</p><!--{parent}--><!--{/block}-->'
+            . '<!--{block name="footer" append}--><p>子模板追加的页脚链接</p><!--{/block}-->';
+
+        $twigBase = '<!doctype html><html><head><meta charset="utf-8"><title>继承布局 — {{ title }}</title></head><body>'
+            . '{% block header %}<header><h1>{{ title }}</h1><nav><a href="/">首页</a><a href="/list">列表</a></nav></header>{% endblock %}'
+            . '<main>{% block content %}<p>父模板默认段落</p>{% endblock %}</main>'
+            . '{% block footer %}<footer><p>页脚</p></footer>{% endblock %}'
+            . '</body></html>';
+        $twigChild = '{% extends "base_twig" %}'
+            . '{% block header %}<header><h1>{{ title }}</h1><nav><a href="/">首页</a><a href="/list">列表</a><a href="/search">搜索</a></nav></header>{% endblock %}'
+            . '{% block content %}<h2>文章列表</h2><ul>{% for it in items %}<li>{{ it.name }} / {{ it.cat }}</li>{% endfor %}</ul><p>子模板附加说明</p>{{ parent() }}{% endblock %}'
+            . '{% block footer %}{{ parent() }}<p>子模板追加的页脚链接</p>{% endblock %}';
+
+        $smartyBase = '<!doctype html><html><head><meta charset="utf-8"><title>继承布局 — {$title}</title></head><body>'
+            . '{block name="header"}<header><h1>{$title}</h1><nav><a href="/">首页</a><a href="/list">列表</a></nav></header>{/block}'
+            . '<main>{block name="content"}<p>父模板默认段落</p>{/block}</main>'
+            . '{block name="footer"}<footer><p>页脚</p></footer>{/block}'
+            . '</body></html>';
+        $smartyChild = "{extends 'base.tpl'}"
+            . '{block name="header"}<header><h1>{$title}</h1><nav><a href="/">首页</a><a href="/list">列表</a><a href="/search">搜索</a></nav></header>{/block}'
+            . '{block name="content"}<h2>文章列表</h2><ul>{foreach $items as $it}<li>{$it.name} / {$it.cat}</li>{/foreach}</ul><p>子模板附加说明</p>{$smarty.block.parent}{/block}'
+            . '{block name="footer" append}<p>子模板追加的页脚链接</p>{/block}';
+
+        $bladeBase = '<!doctype html><html><head><meta charset="utf-8"><title>继承布局 — {{ $title }}</title></head><body>'
+            . "\n@section('header')\n<header><h1>{{ \$title }}</h1><nav><a href=\"/\">首页</a><a href=\"/list\">列表</a></nav></header>\n@show\n"
+            . "<main>\n@section('content')\n<p>父模板默认段落</p>\n@show\n</main>"
+            . "\n@section('footer')\n<footer><p>页脚</p></footer>\n@show\n"
+            . '</body></html>';
+        $bladeView = 'aux_' . substr(md5($bladeBase), 0, 12);
+        $bladeChild = "@extends('{$bladeView}')\n"
+            . "@section('header')\n<header><h1>{{ \$title }}</h1><nav><a href=\"/\">首页</a><a href=\"/list\">列表</a><a href=\"/search\">搜索</a></nav></header>\n@endsection\n"
+            . "@section('content')\n<h2>文章列表</h2><ul>@foreach(\$items as \$it)<li>{{ \$it['name'] }} / {{ \$it['cat'] }}</li>@endforeach</ul><p>子模板附加说明</p>\n@parent\n@endsection\n"
+            . "@section('footer')\n@parent<p>子模板追加的页脚链接</p>\n@endsection";
+
+        $sc = new self(
+            'inheritance-page',
+            '模板继承同语义对比（extends/block：全替换 + parent + append，四引擎本家惯用法）',
+            array('ZPTE' => $zpteChild, 'Blade' => $bladeChild, 'Smarty' => $smartyChild, 'Twig' => $twigChild),
+            $data,
+            false
+        );
+        $sc->auxTemplates = array(
+            'ZPTE' => array('base.htm' => $zpteBase),
+            'Twig' => array('base_twig' => $twigBase),
+            'Smarty' => array('base.tpl' => $smartyBase),
+            'Blade' => array($bladeView => $bladeBase),
+        );
+        return $sc;
+    }
+
+    /**
+     * S7 — 组件/部件（include 传作用域）：alert 部件 ×2（不同数据）+ 列表。
+     * 四引擎均用「include 继承当前作用域」的本家惯用法——同语义对比。
+     * Blade 指令组间必须换行（单行多 @section 的 Blade 编译缺陷——语法陷阱登记）。
+     * 跨引擎输出经去空白 md5 断言等价（五引擎验证一致）。
+     */
+    public static function componentPage(): self
+    {
+        $data = array(
+            'alerts' => array(
+                array('type' => 'warn', 'atitle' => '注意', 'msg' => '库存不足，请补货'),
+                array('type' => 'info', 'atitle' => '提示', 'msg' => '新功能已上线'),
+            ),
+            'items' => array('甲', '乙', '丙'),
+        );
+
+        $zpteAlert = '<div class="alert alert-{$al[\'type\']}"><strong>{$al[\'atitle\']}</strong><span>{$al[\'msg\']}</span></div>';
+        $zpteComp = '<div class="page"><h1>组件演示</h1>'
+            . '<!--{foreach $alerts as $al}--><!--{template alert.htm}--><!--{/foreach}-->'
+            . '<ul><!--{foreach $items as $it}--><li>{$it}</li><!--{/foreach}--></ul></div>';
+
+        $twigAlert = '<div class="alert alert-{{ al.type }}"><strong>{{ al.atitle }}</strong><span>{{ al.msg }}</span></div>';
+        $twigComp = '<div class="page"><h1>组件演示</h1>'
+            . '{% for al in alerts %}{% include "alert_twig" %}{% endfor %}'
+            . '<ul>{% for it in items %}<li>{{ it }}</li>{% endfor %}</ul></div>';
+
+        $smartyAlert = '<div class="alert alert-{$al.type}"><strong>{$al.atitle}</strong><span>{$al.msg}</span></div>';
+        $smartyComp = '<div class="page"><h1>组件演示</h1>'
+            . '{foreach $alerts as $al}{include file="alert.tpl"}{/foreach}'
+            . '<ul>{foreach $items as $it}<li>{$it}</li>{/foreach}</ul></div>';
+
+        $bladeAlert = "<div class=\"alert alert-{{ \$al['type'] }}\"><strong>{{ \$al['atitle'] }}</strong><span>{{ \$al['msg'] }}</span></div>";
+        $bladeView = 'aux_' . substr(md5($bladeAlert), 0, 12);
+        $bladeComp = "<div class=\"page\"><h1>组件演示</h1>\n"
+            . "@foreach(\$alerts as \$al)\n@include('{$bladeView}')\n@endforeach\n"
+            . "<ul>@foreach(\$items as \$it)<li>{{ \$it }}</li>@endforeach</ul></div>";
+
+        $sc = new self(
+            'component-page',
+            '组件/部件对比（include 传作用域：alert 部件 ×2 + 列表，四引擎本家惯用法）',
+            array('ZPTE' => $zpteComp, 'Blade' => $bladeComp, 'Smarty' => $smartyComp, 'Twig' => $twigComp),
+            $data,
+            false
+        );
+        $sc->auxTemplates = array(
+            'ZPTE' => array('alert.htm' => $zpteAlert),
+            'Twig' => array('alert_twig' => $twigAlert),
+            'Smarty' => array('alert.tpl' => $smartyAlert),
+            'Blade' => array($bladeView => $bladeAlert),
+        );
+        return $sc;
     }
 }

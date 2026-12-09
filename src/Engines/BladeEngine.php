@@ -31,6 +31,8 @@ final class BladeEngine implements EngineAdapter
     private string $lastName = '';
     private Factory $factory;
     private BladeCompiler $compiler;
+    /** 本场景写入的 aux 视图文件（prepareAux 清理用） */
+    private array $auxWritten = array();
 
     public function name(): string
     {
@@ -83,7 +85,25 @@ final class BladeEngine implements EngineAdapter
         return $this->factory->make($this->lastName, $data)->render();
     }
 
-    public function prepare(string $tpl): void
+    public function prepareAux(array $files): void
+    {
+        // 陈旧防护同 prepare()：aux 视图按场景给定的内容哈希名落盘 +
+        // 清理上一场景 aux 视图/编译产物（Blade isExpired 同秒 mtime
+        // 比较会服务陈旧编译——G3 修复的同一缺陷类，aux 不能豁免）
+        foreach ($this->auxWritten as $old) {
+            @unlink($this->viewsDir . '/' . $old);
+            @unlink($this->compiler->getCompiledPath($this->viewsDir . '/' . $old));
+        }
+        $this->auxWritten = array();
+        foreach ($files as $name => $content) {
+            $file = $name . '.blade.php';
+            file_put_contents($this->viewsDir . '/' . $file, $content);
+            @unlink($this->compiler->getCompiledPath($this->viewsDir . '/' . $file));
+            $this->auxWritten[] = $file;
+        }
+    }
+
+    public function prepare(string $tpl, array $data = array()): void
     {
         // G3 场景切换修复：视图名按内容哈希唯一化——Blade isExpired 的
         // mtime 同秒比较判「未过期」时，会把上一场景的编译产物当当前
@@ -108,7 +128,7 @@ final class BladeEngine implements EngineAdapter
         return str_replace('{$it}', '{{ $it }}', $s);
     }
 
-    public function persistArtifact(string $translated): void
+    public function persistArtifact(string $translated, array $data = array()): void
     {
         // compile() persisted the compiled PHP file — no-op.
     }

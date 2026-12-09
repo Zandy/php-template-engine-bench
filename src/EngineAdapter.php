@@ -35,8 +35,23 @@ interface EngineAdapter
     /** Per-process setup: directories, framework objects. */
     public function init(): void;
 
-    /** Untimed preparation: write source, warm the compiled artifact. */
-    public function prepare(string $tpl): void;
+    /**
+     * Untimed preparation: write source, warm the compiled artifact.
+     *
+     * @param array $data 场景数据——暖渲染用它注入变量（此前适配器用
+     *             `items => array('x')` 之类的占位全局，对“元素为数组”
+     *             的数据形态会在暖渲染执行期 TypeError——继承场景暴露，
+     *             第四轮修复：暖渲染即真数据渲染）。
+     */
+    public function prepare(string $tpl, array $data = array()): void;
+
+    /**
+     * Untimed: write auxiliary template sources (base layouts / partials
+     * for inheritance & component scenarios). Called BEFORE prepare()
+     * (engine loaders resolve parents at compile time). Scenarios without
+     * aux templates never invoke this. Default: no-op.
+     */
+    public function prepareAux(array $files): void;
 
     /** Timed cold-cache compile. Salt is appended by the caller. */
     public function compile(string $tpl, string $salt): void;
@@ -55,8 +70,11 @@ interface EngineAdapter
      * scope is in-memory (e.g. pure codegen), re-create the compiled
      * artifact so the next render() is a steady-state cache hit. Most
      * engines persist during compile and implement this as a no-op.
+     *
+     * @param array $data 场景数据——执行型 persist（如 ZPTE 的全量生产渲染）
+     *             用它注入变量，语义同 prepare() 的 $data。
      */
-    public function persistArtifact(string $translated): void;
+    public function persistArtifact(string $translated, array $data = array()): void;
 
     /**
      * Remove all compiled artifacts (the runner calls this before the

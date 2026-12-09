@@ -53,6 +53,11 @@ final class ZpteEngine implements EngineAdapter
     public function init(): void
     {
         $pid = getmypid();
+        // 模板继承插件（extends/block/parent/append——继承场景的依赖）。
+        // 经反射定位：dev（PTB_ZPTE_PATH）与 packagist vendor 安装均适用。
+        // @ 抑制插件重复注册 slot 的 E_WARNING（功能无影响——实测确认）
+        $engineFile = (new \ReflectionClass('Zandy_Template'))->getFileName();
+        @require_once dirname($engineFile) . '/plugins/template-inheritance.php';
         // 形态引擎确定性：清除 ZPTE_PRODUCT_SYNTAX 环境覆盖（env > siteConf），
         // 保证本实例的形态由 siteConf 唯一决定
         putenv('ZPTE_PRODUCT_SYNTAX');
@@ -71,15 +76,32 @@ final class ZpteEngine implements EngineAdapter
         );
     }
 
-    public function prepare(string $tpl): void
+    public function prepareAux(array $files): void
+    {
+        // 多文件场景（继承/组件）：基模板/部件写入 ZPTE 模板目录——
+        // 子模板编译期经相对路径解析（{extends base.htm}/{template x.htm}）
+        foreach ($files as $name => $content) {
+            file_put_contents($this->tplDir . $name, $content);
+        }
+    }
+
+    public function prepare(string $tpl, array $data = array()): void
     {
         // Untimed: write source, then one full production render so the
         // compiled artifact exists on disk (render rounds are cache hits).
+        // 暖渲染注入真实场景数据（$data 空时回退占位全局，保持旧调用兼容）——
+        // 占位全局对「元素为数组」的数据形态会在执行期 TypeError（继承场景暴露）
         file_put_contents($this->tplDir . 'bench.htm', $tpl);
-        $GLOBALS['a'] = true;
-        $GLOBALS['items'] = array('x');
+        if ($data === array()) {
+            $data = array('a' => true, 'items' => array('x'));
+        }
+        foreach ($data as $k => $v) {
+            $GLOBALS[$k] = $v;
+        }
         Zandy_Template::outString('bench.htm', $this->tplDir, $this->cacheDir);
-        unset($GLOBALS['a'], $GLOBALS['items']);
+        foreach ($data as $k => $v) {
+            unset($GLOBALS[$k]);
+        }
     }
 
     public function compile(string $tpl, string $salt): void
@@ -110,16 +132,24 @@ final class ZpteEngine implements EngineAdapter
         return $zpteTemplate; // ZPTE native syntax — identity translation
     }
 
-    public function persistArtifact(string $translated): void
+    public function persistArtifact(string $translated, array $data = array()): void
     {
         // compile() = parse(), in-memory only — write the source file
         // and run one full production render (untimed) so the compiled
         // artifact exists for the steady-state render scope.
+        // 注入真实场景数据（空则占位兜底）——执行型 persist 对「元素为
+        // 数组」的数据形态必须用真数据（继承场景暴露的 TypeError 修复）
         file_put_contents($this->tplDir . 'bench.htm', $translated);
-        $GLOBALS['a'] = true;
-        $GLOBALS['items'] = array('x');
+        if ($data === array()) {
+            $data = array('a' => true, 'items' => array('x'));
+        }
+        foreach ($data as $k => $v) {
+            $GLOBALS[$k] = $v;
+        }
         Zandy_Template::outString('bench.htm', $this->tplDir, $this->cacheDir);
-        unset($GLOBALS['a'], $GLOBALS['items']);
+        foreach ($data as $k => $v) {
+            unset($GLOBALS[$k]);
+        }
     }
 
     public function clearCompiledArtifacts(): void
