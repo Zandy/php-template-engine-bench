@@ -40,7 +40,7 @@ its own output is not a benchmark.
 ## Results
 
 Latest: [results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
-Large-file supplement (1000KB headline + concurrency, first registration):
+Large-file supplement (1000KB headline + concurrency):
 [results/2026-12-09-macos-php8.6-largefile.md](results/2026-12-09-macos-php8.6-largefile.md)
 (macOS Apple Silicon, PHP 8.6.0, **environment matrix: CLI±opcache ×
 FPM±opcache**, 2026-12-06)
@@ -272,7 +272,7 @@ md5）。只校验自己输出的基准不叫基准。
 ## 结果
 
 最新：[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)
-大文件补充快照（1000KB headline + 并发，首次入册）：[results 中文版](results/2026-12-09-macos-php8.6-largefile.zh-CN.md)
+大文件补充快照（1000KB headline + 并发）：[results 中文版](results/2026-12-09-macos-php8.6-largefile.zh-CN.md)
 （macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）
 
 摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
