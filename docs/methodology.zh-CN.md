@@ -35,6 +35,31 @@ English: [methodology.md](methodology.md)
 失效）让 include 型引擎每次"渲染"都在重编译。编译口径保留逐轮 salt
 （防编译假命中）；渲染口径保持产物稳定。
 
+## 竞对公平性（配置审计）
+
+竞对一律运行其**文档化的生产最快配置**——不发明让对手变慢的"默认"：
+
+- Twig：`auto_reload` 保持默认（debug 关时即 `false`——Twig 文档化的
+  生产配置，即每渲染零新鲜度检查）+ 磁盘类缓存。恒报两变体：`Twig`
+  （每渲染新 Environment，朴素用法）与 `Twig-reused`（持久
+  Environment，真实应用形态——Twig 最快形态）。「相对 Twig」列应按
+  **两变体中更快者**解读（100KB 口径更快的是 Twig-reused；1000KB
+  口径是朴素 Twig）。
+- Smarty：`compile_check=false`（生产模式）、`caching=false`——页面
+  缓存是**能力**维度（与 ZPTE 片段缓存的对比放在 fragment-page），
+  吞吐对比必须每渲染真渲染；`escape_html=true` 与 Twig/ZPTE 转义
+  口径对齐。Smarty 5 编译 API 私有化，编译口径 = 编译 + 首渲染合并
+  （适配器头注释已登记）。
+- Blade：裸 `illuminate/view`——最小 Laravel 级栈（真实 Laravel 还要
+  再叠层，只会更慢）；`{{ }}` 强制转义无开关（如实标注）；编译视图
+  落盘缓存，走其默认 `isExpired` mtime 检查。
+
+偏置方向注记：新鲜度轴上对比**对 ZPTE 保守**——Twig/Smarty 最快形态
+完全跳过新鲜度检查，ZPTE 默认 `strict` 每渲染多做一次廉价元数据快
+路径检查（`·aged` 行为不含该成本的生产稳态）。ZPTE 自身跑默认配置
+（quote 形态、`strict` 新鲜度）——opt-in 的 `tpl_freshness_mode=fast`
+从不进 headline 数字。
+
 ## 环境矩阵（Environment Matrix）
 
 每个场景在**六套环境**中各实测一遍（绝不跨环境推算）：

@@ -43,6 +43,37 @@ opcache validation and made include-based engines re-compile every
 "render". Compile scope KEEPS per-round salt (it must prevent false
 compile hits); render scope keeps the artifact stable.
 
+## Competitor fairness (config audit)
+
+Every competitor runs its documented **fastest production
+configuration** — none are run in a slow default we invented:
+
+- Twig: `auto_reload` left at its default (`false` when debug is off —
+  Twig's documented production config, i.e. no per-render freshness
+  check) + on-disk class cache. Two variants are always reported:
+  `Twig` (fresh Environment per render, naive usage) and `Twig-reused`
+  (persistent Environment, the real-application form — Twig's fastest).
+  Relative-to-Twig columns should be read against **the faster of the
+  two** (at 100KB that is Twig-reused; at 1000KB plain Twig).
+- Smarty: `compile_check=false` (production), `caching=false` — page
+  cache is a *capability* (contrast vs ZPTE fragment cache in
+  fragment-page), so throughput comparisons must render every time;
+  `escape_html=true` aligned with Twig/ZPTE escaping scopes. Smarty 5
+  privatized its compile API, so the compile scope = compile + first
+  render together (registered in the adapter docblock).
+- Blade: bare `illuminate/view` — the minimal Laravel-grade stack (real
+  Laravel adds layers on top, which would only slow it further);
+  `{{ }}` always escapes (no toggle — noted honestly); compiled views
+  cached, standard `isExpired` mtime check (Blade's own default).
+
+Direction-of-bias note: on the freshness axis the comparison is
+**conservative for ZPTE** — Twig/Smarty at their fastest skip freshness
+checks entirely, while ZPTE's default `strict` mode performs a cheap
+metadata fast-path check per render (the `·aged` row shows the
+production steady state without it). ZPTE itself runs stock defaults
+(quote form, `strict` freshness) — the opt-in `tpl_freshness_mode=fast`
+is never used in headline numbers.
+
 ## Environment Matrix
 
 Every scenario runs in **six environments**, all measured (never
