@@ -43,6 +43,18 @@ opcache validation and made include-based engines re-compile every
 "render". Compile scope KEEPS per-round salt (it must prevent false
 compile hits); render scope keeps the artifact stable.
 
+### CPU time (energy proxy)
+
+Per-render user+system CPU is sampled per round via `getrusage` deltas
+and reported as the **median** — the same estimator as the render
+column. (An earlier revision divided the whole window's CPU by N — a
+*mean* — which mixed estimators: under right-skewed latency and system
+load the mean sits above the median, producing an apparent
+"CPU > wall" inversion at 1000KB, root-caused with a per-round probe.
+CPU figures from runs before that fix are mean-based and not comparable
+to the render column.) Real energy (RAPL) is not measurable on this
+hardware; CPU time is the registered proxy.
+
 ## Competitor fairness (config audit)
 
 Every competitor runs its documented **fastest production

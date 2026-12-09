@@ -172,6 +172,15 @@ if ($engines === array()) {
 }
 $engine = $engines[0];
 
+// 列头：markdown/table 两种格式都在数据行之前输出一次（此前无列头，
+// 裸数据行易被误读列语义——real-page 编译/渲染列误读事故的同源教训）
+if ($format === 'markdown') {
+    echo "| 场景 | 引擎 | 版本 | 编译ms(中位) | 渲染ms(中位) | 编译峰值内存增量KB | 输出KB | CPUms/渲染(中位) |\n";
+    echo "|---|---|---|---|---|---|---|---|\n";
+} else {
+    printf("%-12s %-8s %-13s %10s %10s %12s %8s\n", '场景', '引擎', '版本', '编译ms', '渲染ms', '峰值ΔKB', '输出KB');
+}
+
 foreach ($scenarios as $scenario) {
     $result = (new BenchRunner($engine))->run($scenario, $rounds, $aged);
     $checksums[$scenario->name] = $result->outMd5;

@@ -78,16 +78,28 @@ final class BenchRunner
         // 每轮仍重编译（CLI 的真实行为）。此前每轮重写产物（新 mtime）
         // 使 opcache 验证失效，渲染口径对 include 型引擎系统性失真。
         // ── CPU 时间口径（能效代理——渲染轮次的用户+内核 CPU 消耗；
-        //    真实能耗（RAPL）本硬件不可测，CPU 时间为其可测代理维度）──
-        // ── CPU 时间口径（能效代理——渲染轮次的用户+内核 CPU 消耗；
         //    真实能耗（RAPL）本硬件不可测，CPU 时间为其可测代理维度。
+        //    逐轮采样取**中位数**——与渲染列同估计量。此前用「全窗总 CPU÷N」
+        //    的均值口径与渲染中位数混比：右偏分布 + 系统负载下均值被尾部
+        //    轮次抬高（1000KB 实测 0.66 vs 中位 0.27 的倒挂即此口径缺陷，
+        //    见 docs/methodology.md CPU 口径节）。逐轮 getrusage 增量在
+        //    macOS 上具 µs 分辨率（剖析探针验证），采样开销可忽略。
         //    采样窗从 persistArtifact 之后起——编译/落盘 CPU 不计入渲染口径）──
         $engine->persistArtifact($tpl);
-        $ru0 = getrusage();
+        $cpuMs = array();
+        $ruDeltaMs = static function (array $a, array $b): float {
+            // PHP getrusage 返回扁平点号键（ru_utime.tv_sec 形态，非嵌套数组）
+            return (($b['ru_utime.tv_sec'] - $a['ru_utime.tv_sec'])
+                + ($b['ru_stime.tv_sec'] - $a['ru_stime.tv_sec'])) * 1000.0
+                + (($b['ru_utime.tv_usec'] - $a['ru_utime.tv_usec'])
+                + ($b['ru_stime.tv_usec'] - $a['ru_stime.tv_usec'])) / 1000.0;
+        };
         for ($r = 0; $r < $rounds; ++$r) {
+            $ruA = getrusage();
             $t0 = microtime(true);
             $out = $engine->render($data);
             $renderMs[] = (microtime(true) - $t0) * 1000;
+            $cpuMs[] = $ruDeltaMs($ruA, getrusage());
             if ($r === 0) {
                 $outBytes = strlen($out);
                 // 跨引擎一致性口径：去除所有空白后逐字节比对。
@@ -97,13 +109,7 @@ final class BenchRunner
                 $outMd5 = md5(preg_replace('/\s+/', '', $out));
             }
         }
-        $ru1 = getrusage();
-        // PHP getrusage 返回扁平点号键（ru_utime.tv_sec 形态，非嵌套数组）
-        $cpuSec = (($ru1['ru_utime.tv_sec'] - $ru0['ru_utime.tv_sec'])
-            + ($ru1['ru_stime.tv_sec'] - $ru0['ru_stime.tv_sec']))
-            + ((($ru1['ru_utime.tv_usec'] - $ru0['ru_utime.tv_usec'])
-                + ($ru1['ru_stime.tv_usec'] - $ru0['ru_stime.tv_usec'])) / 1e6);
-        $cpuPerRenderMs = $rounds > 0 ? ($cpuSec * 1000) / $rounds : 0.0;
+        $cpuPerRenderMs = $rounds > 0 ? self::median($cpuMs) : 0.0;
 
         return new BenchResult(
             $scenario->name,

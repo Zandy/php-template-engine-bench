@@ -85,8 +85,9 @@ function runHeadline(string $engine): array
     $res = array();
     foreach (explode("\n", $out) as $line) {
         // | text-page | ZPTE | v1.19.0 | 4.18 | 0.08 | 0 | 114KB |
-        if (preg_match('/^\|\s*(\S+)\s*\|\s*\S+\s*\|\s*\S+\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|/', $line, $m)) {
-            $res[$m[1]] = (float) $m[3]; // 渲染中位（列 5）
+        // 版本列限定 v?数字.——排除 bench.php markdown 列头与 |---| 分隔行
+        if (preg_match('/^\|\s*(\S+)\s*\|\s*\S+\s*\|\s*(v?[\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|/', $line, $m)) {
+            $res[$m[1]] = (float) $m[4]; // 渲染中位（列 5）
         }
     }
     return $res;

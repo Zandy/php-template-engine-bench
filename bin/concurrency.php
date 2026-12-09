@@ -21,11 +21,14 @@ declare(strict_types=1);
  * 用法：
  *   php bin/concurrency.php [--workers=6] [--seconds=10] [--rounds=2]
  *       [--engines=ZPTE,Twig,Twig-reused,Smarty,Blade]
- *       [--kb=100] [--jit=off|tracing] [--dev=/path/to/Template.php]
+ *       [--kb=100] [--scenario=text-page|data-table|deep-nest|real-page|fragment-page]
+ *       [--jit=off|tracing] [--dev=/path/to/Template.php]
  *       [--format=markdown|json]
  *
- * --kb=N：text-page 场景模板尺寸（KB，默认 100）——场景尺寸纳入环境指纹，
- * 不同 kb 的结果不可比。
+ * --kb=N：text-page / real-page 场景模板尺寸（KB，默认 100）——场景尺寸
+ * 纳入环境指纹，不同 kb 的结果不可比；其余场景为固定尺寸。
+ * --scenario：场景选择（默认 text-page）——并发维度的复杂逻辑场景
+ * （data-table / deep-nest）覆盖入口。
  */
 
 declare(strict_types=1);
@@ -44,6 +47,7 @@ $workers = 6;
 $seconds = 10;
 $rounds = 2;
 $kb = 100;
+$scenarioSel = 'text-page';
 $jit = 'off';
 $enginesSel = 'ZPTE,Twig,Twig-reused,Smarty,Blade';
 $devEnginePath = '-';
@@ -58,6 +62,8 @@ foreach (array_slice($argv, 1) as $arg) {
         $rounds = max(1, (int) $m[1]);
     } elseif (preg_match('/^--kb=(\d+)$/', $arg, $m)) {
         $kb = max(20, (int) $m[1]);
+    } elseif (preg_match('/^--scenario=(.+)$/', $arg, $m)) {
+        $scenarioSel = $m[1];
     } elseif (preg_match('/^--jit=(off|tracing|function)$/', $arg, $m)) {
         $jit = $m[1];
     } elseif (preg_match('/^--engines=(.+)$/', $arg, $m)) {
@@ -76,10 +82,18 @@ $fingerprint = array(
     'os' => PHP_OS_FAMILY . '/' . php_uname('m'),
     'opcache' => $opcacheOn ? 'on' : 'OFF',
     'jit' => $jit,
+    'scenario' => $scenarioSel,
     'kb' => $kb,
     'load' => implode('/', array_map(static fn ($v) => round($v, 2), sys_getloadavg())),
     'at' => date('c'),
 );
+
+// 场景名校验（worker match 的 default 兜底前的显式拒绝，防拼写静默落默认）
+$knownScenarios = array('text-page', 'data-table', 'deep-nest', 'real-page', 'fragment-page');
+if (!in_array($scenarioSel, $knownScenarios, true)) {
+    fwrite(STDERR, "未知场景: {$scenarioSel}（可选: " . implode(', ', $knownScenarios) . "）\n");
+    exit(2);
+}
 
 // ── worker 脚本（子进程独立加载引擎与适配器）────────────────────
 $workerFile = sys_get_temp_dir() . '/pte_concurrency_worker.php';
@@ -89,6 +103,7 @@ error_reporting(E_ALL & ~E_DEPRECATED);
 $benchRoot = $argv[1]; $engineName = $argv[2]; $deadlineUs = (float)$argv[3];
 $devPath = $argv[4]; $mode = $argv[5]; $report = $argv[6];
 $kb = max(20, (int)($argv[8] ?? 100)); // 场景尺寸（KB），父进程 --kb 透传
+$scenarioName = (string)($argv[9] ?? 'text-page'); // 场景名，父进程 --scenario 透传
 // 测量有效性断言：无 opcache 的 worker 拒绝出数（防每渲染重编译假环境）
 if (!function_exists('opcache_get_status') || opcache_get_status(false) === false) {
     fwrite(STDERR, "worker opcache 未启用——拒绝出数\n");
@@ -118,7 +133,16 @@ if (!isset($map[$engineName])) {
     exit(2);
 }
 $engine = $map[$engineName]();
-$sc = Scenario::textPage($kb);
+// 与 bench.php / methodology 的跨引擎一致性口径对齐：**去空白后**比对
+// （指令间空白的摆放/吞留是各引擎的已定义行为——Twig 吞换行等）；
+// 原始字节比对仅对无指令场景成立，带指令场景必误报
+$sc = match ($scenarioName) {
+    'data-table' => Scenario::dataTable(),
+    'deep-nest' => Scenario::deepNest(),
+    'real-page' => Scenario::realPage($kb),
+    'fragment-page' => Scenario::fragmentPage(),
+    default => Scenario::textPage($kb),
+};
 $tpl = $sc->templateFor($engine->name());
 $data = $sc->data;
 $engine->init();
@@ -127,9 +151,13 @@ $engine->prepare($tpl);
 $engine->persistArtifact($tpl);
 $engine->render($data); // 预热（编译产物就绪，计时窗从渲染开始）
 
-$firstMd5 = md5($engine->render($data));
+$firstMd5 = md5(preg_replace('/\s+/', '', $engine->render($data)));
 $GLOBALS['a'] = true;
-$GLOBALS['items'] = $data['items'];
+// items 仅为 text-page 场景的数据键——其余场景（data-table 等）无此键，
+// isset 守卫防 Undefined array key（--scenario 扩展咬出）
+if (isset($data['items'])) {
+    $GLOBALS['items'] = $data['items'];
+}
 
 if (!function_exists("opcache_get_status") || opcache_get_status(false) === false) {
     fwrite(STDERR, "worker opcache 未启用——拒绝出数（防每渲染重编译假环境）\n");
@@ -194,7 +222,8 @@ for ($round = 1; $round <= $rounds; $round++) {
                 . escapeshellarg($devEnginePath) . ' ' . escapeshellarg('warm') . ' '
                 . escapeshellarg(sys_get_temp_dir() . '/pte_conc_report.json') . ' '
                 . escapeshellarg((string) round($startUs, 0)) . ' '
-                . escapeshellarg((string) $kb) . ' 2>/dev/null',
+                . escapeshellarg((string) $kb) . ' '
+                . escapeshellarg($scenarioSel) . ' 2>/dev/null',
             array(1 => array('pipe', 'w')),
             $pipes[$i = $round . '_' . $engineName]
         );
@@ -225,22 +254,22 @@ for ($round = 1; $round <= $rounds; $round++) {
 }
 
 // ── 跨引擎输出等价断言（收而必比——bench.php「只打印不比对」同源教训：
-// Blade 陈旧视图类缺陷正是靠此断言咬出，不一致即拒绝出数）──────────
+// Blade 陈旧视图类缺陷正是靠此断言咬出。口径 = **去空白后** md5（与
+// methodology 一致）；长度不作断言——指令空白吞留是定义行为，各家
+// 输出长度本可不同）──────────────────────────────────────────────
 $refName = null;
 foreach ($firstChecks as $name => $check) {
     if ($refName === null) {
         $refName = $name;
         continue;
     }
-    if ($check[0] !== $firstChecks[$refName][0] || $check[1] !== $firstChecks[$refName][1]) {
+    if ($check[0] !== $firstChecks[$refName][0]) {
         fwrite(STDERR, sprintf(
-            "跨引擎输出不一致: %s md5=%s len=%d vs %s md5=%s len=%d —— 拒绝出数\n",
+            "跨引擎输出不一致: %s md5=%s vs %s md5=%s —— 拒绝出数\n",
             $name,
             $check[0],
-            $check[1],
             $refName,
-            $firstChecks[$refName][0],
-            $firstChecks[$refName][1]
+            $firstChecks[$refName][0]
         ));
         exit(3);
     }
@@ -283,6 +312,7 @@ if ($format === 'json') {
         'seconds' => $seconds,
         'rounds' => $rounds,
         'kb' => $kb,
+        'scenario' => $scenarioSel,
         'output_md5' => $firstChecks[$refName][0],
         'output_len' => $firstChecks[$refName][1],
         'relative_base' => isset($relBase) ? $relBase : 'Twig',
@@ -292,8 +322,9 @@ if ($format === 'json') {
 }
 
 echo "═══ 并发吞吐基准（环境指纹）═══\n";
+$kbLabel = in_array($scenarioSel, array('text-page', 'real-page'), true) ? " {$kb}KB" : '（固定尺寸）';
 echo 'PHP ' . $fingerprint['php'] . ' | ' . $fingerprint['os'] . ' | opcache ' . $fingerprint['opcache']
-    . ' | JIT ' . $fingerprint['jit'] . ' | 场景 text-page ' . $kb . "KB | load " . $fingerprint['load'] . "\n";
+    . ' | JIT ' . $fingerprint['jit'] . ' | 场景 ' . $scenarioSel . $kbLabel . ' | load ' . $fingerprint['load'] . "\n";
 echo "workers={$workers} × {$seconds}s × {$rounds} 轮（跨轮取中位）\n\n";
 printf("%-14s %12s %12s %12s %10s %10s %10s\n", '引擎', '吞吐(中位)', '最小', '最大', 'P50µs', 'P95µs', 'P99µs');
 foreach ($summary as $name => $s) {
