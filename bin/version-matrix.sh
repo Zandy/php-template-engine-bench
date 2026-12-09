@@ -31,7 +31,8 @@ for V in $VERSIONS; do
             -e PTB_ZPTE_PATH=/engine/Template.php \
             --entrypoint sh "$IMAGE" -c "
                 php -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 \
-                /app/bin/bench.php 200 9 --engine=$E --format=markdown 2>/dev/null | head -3
+                /app/bin/bench.php 200 9 --engine=$E --format=markdown 2>/dev/null \
+                    | grep -E '^\| (text-page|data-table|deep-nest) ' | head -3
             " || echo "PHP $V / $E 运行失败"
     done
 done

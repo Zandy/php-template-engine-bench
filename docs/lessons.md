@@ -113,6 +113,51 @@ rationalization. Layer-by-layer instrumentation revealed the real cause:
 The "yield vs echo architectural gap" explanation was wrong — ZPTE's echo
 execution (0.07ms isolated) is actually *faster* than Twig's yield+concat.
 
+## Lesson 6 — Estimator mixing: the CPU column "inversion" (2026-12-09)
+
+The CPU-per-render column once reported values *above* the wall-time
+median (0.66ms CPU vs 0.27ms render at 1000KB text-page) — an
+apparent physics violation that we registered as "suspect the
+measurement first" and profiled with a per-round probe.
+
+**Root cause**: the column divided the whole sampling window's CPU by
+N — a **mean** — while the render column reports a **median**. Mixing
+estimators is silent: latency is right-skewed, and under system load
+the tail rounds inflate the mean far above the median. Per-round probe
+showed CPU ≈ wall round-by-round (0.375–0.52ms), exactly as a
+single-threaded process must behave.
+
+**Fix**: sample per-round `getrusage` deltas and report the median —
+same estimator as the render column. After the fix the CPU column
+tracks render medians tightly (0.300 vs 0.30).
+
+**Rule**: columns in one table must share estimators unless the
+difference is stated. "CPU > wall" on one thread is never real — it is
+always the measurement.
+
+## Lesson 7 — Column headers and assertion scope (2026-12-09)
+
+Two defects with one root: **outputs were produced faster than their
+semantics were pinned down**.
+
+- `bench.php --format=markdown` printed bare data rows with no column
+  header. An interim summary then misread the real-page row's compile
+  column as render ("ZPTE 0.16ms, 4.8–21.7× lead") and propagated it.
+  The column header was added; the misread is registered in the
+  2026-12-09 snapshot.
+- `concurrency.php` cross-engine equivalence asserted **raw-byte** md5
+  equality. That口径 only holds for directive-free scenarios; with
+  directives, whitespace placement is each engine's *defined behavior*
+  (Twig swallows newlines around block tags), so raw equality fails even
+  when outputs are correct — the assertion would have false-failed the
+  moment a second scenario was added. Aligned to the documented
+  whitespace-stripped口径; length left as reporting-only.
+
+**Rule**: any machine-readable or human-copied table gets headers at
+the point of production, not at the point of first misreading; and a
+consistency assertion must reuse the exact comparison口径 the
+methodology documents — never a stricter one invented locally.
+
 ## Meta-lesson
 
 Every benchmark scope must answer one question before a number is
@@ -125,3 +170,8 @@ the ones that flatter the author's engine. Lesson 5 adds: **benchmarks
 involving opcache must declare and control the file_update_protection
 window** — a compile+render-immediately harness sits inside the window
 by construction, systematically distorting include-based engines.
+Lesson 6 adds: **columns sharing a table share an estimator** — "CPU >
+wall" on one thread is never real, it is always the measurement.
+Lesson 7 adds: **tables get headers where they are produced, and
+assertions reuse the methodology's comparison scope exactly** — never a
+locally invented stricter one.
