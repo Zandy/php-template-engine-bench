@@ -158,6 +158,38 @@ the point of production, not at the point of first misreading; and a
 consistency assertion must reuse the exact comparison口径 the
 methodology documents — never a stricter one invented locally.
 
+## Lesson 8 — `--workers` was a label, not a measurement (2026-12-09)
+
+The productized concurrency tool accepted `--workers=6`, printed
+"workers=6 × 10s × 2 rounds" in its environment fingerprint, recorded
+gate baselines under a `6w10s2r` key, and published a snapshot table
+headed "6 workers × 10s × 2 rounds" — while spawning exactly **one**
+process per engine per round. Every "6-worker" number from that revision
+was a single-worker measurement wearing a 6-worker label.
+
+**Detection**: a routine gap-check asked "does the throughput match N
+parallel workers?" Single-worker theory (1000/P50µs) reproduced the
+published numbers exactly; `ps` during a run showed one worker process;
+the old probe's fan-out loop was absent from the productized rewrite.
+
+**Damage containment**: relative ratios survived — every engine was
+handicapped equally, so comparisons stayed fair. What was wrong: the
+absolute numbers, the dimension label, and every downstream artifact
+that repeated them (gate baseline key, snapshot table, CI smoke label).
+
+**Fix**: real fan-out (N processes per engine per round, shared
+deadline, conservative window = slowest worker's lifetime, renders
+summed), then full re-measurement of both snapshot tables and the gate
+baselines. The re-measured 100KB lead (1.22×) also *matched the
+independent review-probe conclusion* (1.15–1.25×) — cross-validation
+that had been invisible while the tool under-counted.
+
+**Rule**: **a parameter must be traced from CLI parsing to the
+measurement path; the label and the implementation are audited
+separately.** Any parameter that only appears in output strings is a
+bug by construction. Sanity anchor: N workers must move throughput by
+roughly N× on an idle machine — if it doesn't, the fan-out is fictional.
+
 ## Meta-lesson
 
 Every benchmark scope must answer one question before a number is
@@ -174,4 +206,7 @@ Lesson 6 adds: **columns sharing a table share an estimator** — "CPU >
 wall" on one thread is never real, it is always the measurement.
 Lesson 7 adds: **tables get headers where they are produced, and
 assertions reuse the methodology's comparison scope exactly** — never a
-locally invented stricter one.
+locally invented stricter one. Lesson 8 adds: **trace every parameter
+from CLI parsing to the measurement path** — a flag that only appears in
+output strings is a bug by construction, and N workers must move
+throughput ~N× on an idle machine or the fan-out is fictional.

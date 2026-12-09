@@ -199,12 +199,18 @@ echo json_encode(array(
 )), "\n";
 WORKER);
 
-// ── 轮次执行（交错：每轮全引擎各跑一遍）─────────────────────────
+// ── 轮次执行（交错：每轮全引擎各跑一遍；每引擎真 fan-out N worker——
+// 各 worker 独立进程/适配器/编译产物，模拟 FPM worker 池）────────
+// 教训登记：产品化初版在此只 spawn 单进程、--workers 被静默忽略
+// （全部「6 worker」数字实为单 worker，第三轮查漏补缺咬出）——
+// 参数必须作用于测量路径，label 与实现分开核查。
 $engineNames = array_filter(array_map('trim', explode(',', $enginesSel)));
 $perEngine = array(); // engine => array(round => array(renders, elapsed_us, p50, p95, p99))
 $firstChecks = array();
 
-$roundDeadlineBase = microtime(true) + 2.0;
+// 大模板场景提高 worker 内存上限（Blade 1000KB 编译峰值超 512M）
+$memLimit = $kb >= 500 ? '1024M' : '512M';
+
 for ($round = 1; $round <= $rounds; $round++) {
     foreach ($engineNames as $engineName) {
         $startUs = microtime(true) * 1e6;
@@ -212,44 +218,72 @@ for ($round = 1; $round <= $rounds; $round++) {
         // （秒）同单位比较；此前误传微秒（1.797e15 vs 1.797e9）导致死循环
         //（v1.20.0 并发批次实施中的教训，见 bin/concurrency.php 头注释）
         $deadlineSec = microtime(true) + $seconds + 2.0;
-        // 大模板场景提高 worker 内存上限（Blade 1000KB 编译峰值超 512M）
-        $memLimit = $kb >= 500 ? '1024M' : '512M';
-        $p = proc_open(
-            PHP_BINARY . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=' . $memLimit
-                . ($jit !== 'off' ? ' -d opcache.jit=' . escapeshellarg($jit) . ' -d opcache.jit_buffer_size=64M' : '')
-                . ' ' . escapeshellarg($workerFile) . ' ' . escapeshellarg($benchRoot) . ' '
-                . escapeshellarg($engineName) . ' ' . escapeshellarg((string) $deadlineSec) . ' '
-                . escapeshellarg($devEnginePath) . ' ' . escapeshellarg('warm') . ' '
-                . escapeshellarg(sys_get_temp_dir() . '/pte_conc_report.json') . ' '
-                . escapeshellarg((string) round($startUs, 0)) . ' '
-                . escapeshellarg((string) $kb) . ' '
-                . escapeshellarg($scenarioSel) . ' 2>/dev/null',
-            array(1 => array('pipe', 'w')),
-            $pipes[$i = $round . '_' . $engineName]
-        );
-        if (!is_resource($p)) {
-            fwrite(STDERR, "worker 启动失败: {$engineName} round{$round}\n");
-            exit(2);
+
+        // ── fan-out：N worker 并发 spawn，同 deadline 同起点 ──
+        $procs = array();
+        $pipes = array();
+        for ($w = 0; $w < $workers; ++$w) {
+            $p = proc_open(
+                PHP_BINARY . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d memory_limit=' . $memLimit
+                    . ($jit !== 'off' ? ' -d opcache.jit=' . escapeshellarg($jit) . ' -d opcache.jit_buffer_size=64M' : '')
+                    . ' ' . escapeshellarg($workerFile) . ' ' . escapeshellarg($benchRoot) . ' '
+                    . escapeshellarg($engineName) . ' ' . escapeshellarg((string) $deadlineSec) . ' '
+                    . escapeshellarg($devEnginePath) . ' ' . escapeshellarg('warm') . ' '
+                    . escapeshellarg(sys_get_temp_dir() . '/pte_conc_report.json') . ' '
+                    . escapeshellarg((string) round($startUs, 0)) . ' '
+                    . escapeshellarg((string) $kb) . ' '
+                    . escapeshellarg($scenarioSel) . ' 2>/dev/null',
+                array(1 => array('pipe', 'w')),
+                $pipes[$w]
+            );
+            if (!is_resource($p)) {
+                fwrite(STDERR, "worker 启动失败: {$engineName} round{$round} worker{$w}\n");
+                exit(2);
+            }
+            $procs[$w] = $p;
         }
-        $out = trim((string) stream_get_contents($pipes[$i][1]));
-        fclose($pipes[$i][1]);
-        $code = proc_close($p);
-        $r = json_decode($out, true);
-        if ($code !== 0 || !is_array($r) || !isset($r['renders'])) {
-            fwrite(STDERR, "worker 异常: {$engineName} round{$round} exit={$code} out=" . substr($out, 0, 200) . "\n");
-            exit(2);
+
+        // ── 收割：任一出错即整轮失败（拒绝出数）──
+        $workerRows = array();
+        foreach ($procs as $w => $p) {
+            $out = trim((string) stream_get_contents($pipes[$w][1]));
+            fclose($pipes[$w][1]);
+            $code = proc_close($p);
+            $r = json_decode($out, true);
+            if ($code !== 0 || !is_array($r) || !isset($r['renders'])) {
+                fwrite(STDERR, "worker 异常: {$engineName} round{$round} worker{$w} exit={$code} out=" . substr($out, 0, 200) . "\n");
+                exit(2);
+            }
+            $workerRows[$w] = $r;
         }
+
+        // ── 聚合：吞吐 = Σrenders / 窗（窗取最慢 worker 全生命周期，保守
+        //    口径）；分位数 = 各 worker 同分位均值（等权近似池化，与各轮
+        //    间池化同一近似级）────────────────────────────────────
+        $rendersSum = 0;
+        $windowUs = 0;
+        $p50 = 0.0;
+        $p95 = 0.0;
+        $p99 = 0.0;
+        foreach ($workerRows as $r) {
+            $rendersSum += (int) $r['renders'];
+            $windowUs = max($windowUs, (int) $r['elapsed_us']);
+            $p50 += (float) $r['p50'];
+            $p95 += (float) $r['p95'];
+            $p99 += (float) $r['p99'];
+        }
+        $cnt = count($workerRows);
+        $r0 = $workerRows[0];
         $perEngine[$engineName][$round] = array(
-            'renders' => (int) $r['renders'],
-            'elapsed_us' => (int) $r['elapsed_us'],
-            'p50' => (float) $r['p50'],
-            'p95' => (float) $r['p95'],
-            'p99' => (float) $r['p99'],
-            'firstMd5' => (string) $r['firstMd5'],
-            'firstLen' => (int) $r['firstLen'],
+            'renders' => $rendersSum,
+            'elapsed_us' => $windowUs,
+            'p50' => $p50 / $cnt,
+            'p95' => $p95 / $cnt,
+            'p99' => $p99 / $cnt,
+            'firstMd5' => (string) $r0['firstMd5'],
+            'firstLen' => (int) $r0['firstLen'],
         );
-        $firstChecks[$engineName] = array((string) $r['firstMd5'], (int) $r['firstLen']);
-        unset($pipes[$i]);
+        $firstChecks[$engineName] = array((string) $r0['firstMd5'], (int) $r0['firstLen']);
     }
 }
 
