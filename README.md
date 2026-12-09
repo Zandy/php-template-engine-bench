@@ -271,8 +271,8 @@ md5）。只校验自己输出的基准不叫基准。
 
 ## 结果
 
-最新：[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)（English: results/2026-12-06-macos-php8.6.md）
-大文件补充快照（1000KB headline + 并发，首次入册）：[results 中文版](results/2026-12-09-macos-php8.6-largefile.zh-CN.md)（English: results/2026-12-09-macos-php8.6-largefile.md）
+最新：[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)
+大文件补充快照（1000KB headline + 并发，首次入册）：[results 中文版](results/2026-12-09-macos-php8.6-largefile.zh-CN.md)
 （macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）
 
 摘要（200KB × 9 轮中位数，单位 ms；opcache 开启 = 生产常态）。ZPTE 以
@@ -312,7 +312,7 @@ include 型引擎面对的两种状态——稳态 vs 部署后 2 秒窗口：
 data-table / deep-nest 渲染（稳态）：ZPTE 全环境领先——data-table
 0.10-0.13ms（Twig 0.31-0.34）、deep-nest 0.14-0.17ms（Twig 0.80-0.83）。
 完整分场景 × 分环境数据见
-[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)（English: results/2026-12-06-macos-php8.6.md）。
+[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)。
 
 解读（详见 docs/methodology.zh-CN.md）：
 
