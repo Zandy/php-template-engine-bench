@@ -314,17 +314,24 @@ final class Scenario
         $navHtml = '<ul class="nav">'
             . '<li><a href="/">首页</a></li><li><a href="/list">列表</a></li>'
             . '<li><a href="/detail">详情</a></li><li><a href="/about">关于</a></li></ul>';
-        $tail = '<p class="tail">尾部内容 {$tailNote}</p>';
 
-        $plain = '<div class="page">' . $navHtml . '<div class="body">' . $bodyHtml . '</div>' . $tail . '</div>';
+        // 尾部按引擎方言区分（2026-12-09 父模式断言激活后咬出：原 $plain 统一
+        // 用 ZPTE 语法 {$tailNote}——Smarty 同形恰好正确，Twig/Blade 渲染为
+        // 字面量致跨引擎 md5 不一致——fragment-page 自 ab396a1 起输出就不等价）
+        $plainZ = '<div class="page">' . $navHtml . '<div class="body">' . $bodyHtml . '</div>'
+            . '<p class="tail">尾部内容 {$tailNote}</p></div>';
+        $plainT = '<div class="page">' . $navHtml . '<div class="body">' . $bodyHtml . '</div>'
+            . '<p class="tail">尾部内容 {{ tailNote }}</p></div>';
+        $plainB = '<div class="page">' . $navHtml . '<div class="body">' . $bodyHtml . '</div>'
+            . '<p class="tail">尾部内容 {{ $tailNote }}</p></div>';
         $zpte = '<div class="page"><!--{cache key="exp-nav" time="3600"}-->' . $navHtml . '<!--{/cache}-->'
             . '<div class="body"><!--{cache key="exp-body" time="3600"}-->' . $bodyHtml . '<!--{/cache}--></div>'
-            . $tail . '</div>';
+            . '<p class="tail">尾部内容 {$tailNote}</p></div>';
 
         return new self(
             'fragment-page',
             '片段缓存能力对比（cache 块 ×2，转义关，40KB 级板块）',
-            array('ZPTE' => $zpte, 'Blade' => $plain, 'Smarty' => $plain, 'Twig' => $plain),
+            array('ZPTE' => $zpte, 'Blade' => $plainB, 'Smarty' => $plainZ, 'Twig' => $plainT),
             array('tailNote' => '片段命中口径', 'a' => true, 'items' => array('甲', '乙')),
             false
         );

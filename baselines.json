@@ -1,22 +1,22 @@
 {
-    "$schema": "php-template-engine-bench/baselines-v1",
-    "note": "回归门禁基线——口径变化（默认形态/世代戳/机器）后必须 --record 重录",
-    "recorded_at": "2026-12-09T05:21:16+00:00",
+    "$schema": "php-template-engine-bench\/baselines-v1",
+    "note": "回归门禁基线——口径变化（默认形态\/世代戳\/机器\/并发语义）后必须 --record 重录",
+    "concurrency_semantics": "true-fanout-N-proc（2026-12-09 起；此前 6w 键值为单 worker，见 docs\/lessons.md 第 8 课）",
+    "recorded_at": "2026-12-09T09:16:45+00:00",
     "environment": {
         "php": "8.6.0",
-        "os": "Darwin/arm64",
+        "os": "Darwin\/arm64",
         "opcache_cli": "on",
-        "load": "12.71/7.32/4.84",
-        "at": "2026-12-09T05:21:16+00:00",
-        "record_note": "负载 12.7 时录制——机器安静后建议重录更干净锚点"
+        "load": "10.92\/8.08\/5.89",
+        "at": "2026-12-09T09:16:45+00:00",
+        "record_note": "录制负载如实入指纹；安静机复录可得更稳锚点"
     },
     "headline_render_ms_median_200kb_9r": {
-        "ZPTE_text-page": 0.09,
+        "ZPTE_text-page": 0.08,
         "Twig_text-page": 0.19
     },
     "concurrent_renders_per_sec_6w10s2r": {
-        "ZPTE": 52188,
-        "Twig": 41871
-    },
-    "concurrency_semantics": "true-fanout-N-proc（2026-12-09 起；此前 6w 键值为单 worker，见 lessons 第 8 课）"
+        "ZPTE": 72662,
+        "Twig": 41146
+    }
 }

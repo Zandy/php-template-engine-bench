@@ -154,9 +154,10 @@ file_put_contents($historyFile, $historyLine . "\n", FILE_APPEND);
 if ($record) {
     $payload = array(
         '$schema' => 'php-template-engine-bench/baselines-v1',
-        'note' => '回归门禁基线——口径变化（默认形态/世代戳/机器）后必须 --record 重录',
+        'note' => '回归门禁基线——口径变化（默认形态/世代戳/机器/并发语义）后必须 --record 重录',
+        'concurrency_semantics' => 'true-fanout-N-proc（2026-12-09 起；此前 6w 键值为单 worker，见 docs/lessons.md 第 8 课）',
         'recorded_at' => date('c'),
-        'environment' => $fingerprint,
+        'environment' => $fingerprint + array('record_note' => '录制负载如实入指纹；安静机复录可得更稳锚点'),
         'headline_render_ms_median_200kb_9r' => array(
             'ZPTE_text-page' => $measured['headline']['ZPTE']['text-page'] ?? null,
             'Twig_text-page' => $measured['headline']['Twig']['text-page'] ?? null,

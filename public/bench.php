@@ -34,16 +34,9 @@ $onlyEngine = isset($_GET['engine']) ? (string) $_GET['engine'] : '';
 $sizeKB = isset($_GET['size']) ? max(10, (int) $_GET['size']) : 200;
 $rounds = isset($_GET['rounds']) ? max(3, (int) $_GET['rounds']) : 9;
 
-$engines = array(
-    new ZpteEngine('heredoc', 'ZPTE'),
-    new ZpteEngine('nowdoc', 'ZPTE-nowdoc'),
-    new ZpteEngine('quote', 'ZPTE-quote'),
-    new ZpteEngine('native', 'ZPTE-native'),
-    new TwigEngine(),
-    new TwigEngine(true),
-    new SmartyEngine(),
-    new BladeEngine(),
-);
+// 引擎清单的唯一事实源在 EngineRegistry（与 CLI 路径同一注册表——
+// 历史上本端点私自维护列表漂移出 heredoc 默认旧形态，v1.20.0 批次咬出）
+$engines = \PhpTemplateBench\EngineRegistry::all();
 
 $scenarios = array(
     Scenario::textPage($sizeKB),

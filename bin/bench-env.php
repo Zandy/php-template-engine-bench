@@ -105,7 +105,7 @@ $ALL_ENVS = array(
 );
 $ENVS = $onlyEnvs ? array_values(array_intersect(array_keys($ALL_ENVS), $onlyEnvs)) : array_keys($ALL_ENVS);
 
-$ENGINE_NAMES = array('ZPTE', 'ZPTE-nowdoc', 'ZPTE-quote', 'ZPTE-native', 'Twig', 'Twig-reused', 'Smarty', 'Blade');
+$ENGINE_NAMES = array('ZPTE', 'ZPTE-heredoc', 'ZPTE-nowdoc', 'ZPTE-native', 'Twig', 'Twig-reused', 'Smarty', 'Blade');
 
 /** 运行 CLI 环境，返回 engine => scenario => [compile, render] */
 function runCli(string $opc, string $prot, int $sizeKB, int $rounds, string $ROOT): array
@@ -129,6 +129,10 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
     $fpmPort = 9099;
     $httpdPort = 9088;
 
+    // PTB_ZPTE_PATH 仅在设置时注入——空值行（env[X] = ）会让 php-fpm
+    // 配置校验直接失败（"empty value"，FPM 拒启、六环境矩阵 FPM 列全空——
+    // v1.20.0 正式测量批次咬出：12-06 批次该 env 恒有值故未暴露）
+    $fpmEnvLine = getenv('PTB_ZPTE_PATH') ? 'env[PTB_ZPTE_PATH] = ' . getenv('PTB_ZPTE_PATH') . "\n" : '';
     file_put_contents($fpmConf, "[global]\n"
         . "pid = {$WORK}/php-fpm.pid\n"
         . "error_log = {$WORK}/php-fpm.log\n"
@@ -137,7 +141,7 @@ function runFpm(string $opc, string $prot, int $sizeKB, int $rounds, string $ROO
         . "listen = 127.0.0.1:{$fpmPort}\n"
         . "pm = static\n"
         . "pm.max_children = 1\n"
-        . "env[PTB_ZPTE_PATH] = " . (getenv('PTB_ZPTE_PATH') ?: '') . "\n");
+        . $fpmEnvLine);
 
     // 可移植 LoadModule（macOS /usr/libexec/apache2 vs Debian /usr/lib/apache2/modules）。
     // Debian 部分模块（unixd 等）编译内建不可 LoadModule——经 `$HTTPD -l`

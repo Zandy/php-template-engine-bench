@@ -77,24 +77,15 @@ function ptb_scenarios(int $sizeKB): array
 /** All known engine adapters; unavailable ones are skipped. */
 function ptb_engines(): array
 {
-    $engines = array(
-        // ZPTE 四产物语法形态（v1.20.0 起默认 quote——并发吞吐 +96%、
-        // 单 worker 2.2×；headline ZPTE 列 = quote 形态）
-        new ZpteEngine('quote', 'ZPTE'),
-        new ZpteEngine('heredoc', 'ZPTE-heredoc'),
-        new ZpteEngine('nowdoc', 'ZPTE-nowdoc'),
-        new ZpteEngine('native', 'ZPTE-native'),
-        new TwigEngine(),
-        // 稳态渲染对照：复用 Environment 的真实应用形态（框架零构建成本）
-        new TwigEngine(true),
-        new SmartyEngine(),
-        new BladeEngine(),
-    );
+    // 唯一事实源在 EngineRegistry——CLI/FPM 两端共用（防端点漂移）
+    $engines = \PhpTemplateBench\EngineRegistry::all();
     return array_values(array_filter($engines, static fn ($e) => $e->available()));
 }
 
-/** Spawn an isolated subprocess for one engine (memory peak requires it). */
-function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $format, bool $aged = false): int
+/** Spawn an isolated subprocess for one engine (memory peak requires it).
+ *  @return array{code:int,checksums:array<string,string>} 子进程退出码 +
+ *          scenario => stripped-md5（父模式跨引擎一致性断言的数据源） */
+function ptb_run_isolated(string $engine, int $sizeKB, int $rounds, string $format, bool $aged = false): array
 {
     // opcache 与 file_update_protection 状态继承父进程（bench-env 经 -d
     // 控制；默认 opcache 开、保护窗 2s=PHP 默认）
