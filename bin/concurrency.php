@@ -285,6 +285,7 @@ if ($format === 'json') {
         'kb' => $kb,
         'output_md5' => $firstChecks[$refName][0],
         'output_len' => $firstChecks[$refName][1],
+        'relative_base' => isset($relBase) ? $relBase : 'Twig',
         'engines' => $summary,
     ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), "\n";
     exit(0);
@@ -306,9 +307,15 @@ foreach ($summary as $name => $s) {
         $s['p99_us']
     );
 }
-echo "\n（吞吐单位：渲染/s；相对 Twig：",
+// 相对基准：两 Twig 变体中 throughput 更快者（methodology「竞对公平性」：
+// 相对列按最快竞对形态解读，避免拿朴素 Twig 作分母显得偏高）
+$relBase = 'Twig';
+if (isset($summary['Twig-reused']) && $summary['Twig-reused']['throughput_median'] > $summary['Twig']['throughput_median']) {
+    $relBase = 'Twig-reused';
+}
+echo "\n（吞吐单位：渲染/s；相对 Twig 最快形态「{$relBase}」：",
     implode(', ', array_map(
-        static fn ($name, $s) => $name . ' ' . round($s['throughput_median'] / max(1, $summary['Twig']['throughput_median']), 2) . '×',
+        static fn ($name, $s) => $name . ' ' . round($s['throughput_median'] / max(1, $summary[$relBase]['throughput_median']), 2) . '×',
         array_keys($summary),
         $summary
     )), "）\n";
