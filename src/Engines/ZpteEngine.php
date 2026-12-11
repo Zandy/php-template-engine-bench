@@ -42,18 +42,23 @@ final class ZpteEngine implements EngineAdapter
 
     public function version(): string
     {
-        // dev 路径（PTB_ZPTE_PATH）时版本必须取自该目录的 git describe——
-        // InstalledVersions 报的是 vendor 包版本，会把本地 dev 代码误标为
-        // vendor 版本（v1.20.0 dev 对照测试暴露的标签缺陷）。
-        // 标签不含空格：bench-env / gate 的表格解析按 \S+ 取版本列。
+        // 版本标签 = 包/git 版本 + 编译世代（ZANDY_TEMPLATE_COMPILER_VERSION）。
+        // 编译世代是基准可比性的真正身份：默认产物形态变更时 bump，世代不同
+        // 的产物不可混比——表格里必须可见。dev 路径（PTB_ZPTE_PATH）用该
+        // 目录 git describe 取代 vendor InstalledVersions（防 dev 代码被
+        // 误标为 vendor 版本）。标签不含空格：bench-env / gate 的表格解析
+        // 按 \S+ 取版本列。
         $devPath = getenv('PTB_ZPTE_PATH');
         if ($devPath) {
             $desc = trim((string) @shell_exec(
                 'git -C ' . escapeshellarg(dirname($devPath)) . ' describe --tags --always --dirty 2>/dev/null'
             ));
-            return $desc !== '' ? $desc . '+dev' : 'dev';
+            $base = $desc !== '' ? $desc . '+dev' : 'dev';
+        } else {
+            $base = InstalledVersions::getPrettyVersion('zandy/php-template-engine') ?? '';
         }
-        return InstalledVersions::getPrettyVersion('zandy/php-template-engine') ?? '';
+        $gen = defined('ZANDY_TEMPLATE_COMPILER_VERSION') ? (string) constant('ZANDY_TEMPLATE_COMPILER_VERSION') : '';
+        return $gen !== '' ? $base . '+g' . $gen : $base;
     }
 
     public function available(): bool
