@@ -42,6 +42,17 @@ final class ZpteEngine implements EngineAdapter
 
     public function version(): string
     {
+        // dev 路径（PTB_ZPTE_PATH）时版本必须取自该目录的 git describe——
+        // InstalledVersions 报的是 vendor 包版本，会把本地 dev 代码误标为
+        // vendor 版本（v1.20.0 dev 对照测试暴露的标签缺陷）。
+        // 标签不含空格：bench-env / gate 的表格解析按 \S+ 取版本列。
+        $devPath = getenv('PTB_ZPTE_PATH');
+        if ($devPath) {
+            $desc = trim((string) @shell_exec(
+                'git -C ' . escapeshellarg(dirname($devPath)) . ' describe --tags --always --dirty 2>/dev/null'
+            ));
+            return $desc !== '' ? $desc . '+dev' : 'dev';
+        }
         return InstalledVersions::getPrettyVersion('zandy/php-template-engine') ?? '';
     }
 
