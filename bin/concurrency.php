@@ -382,26 +382,27 @@ foreach ($summary as $name => $s) {
         $s['p99_us']
     );
 }
-// 相对基准：两 Twig 变体中 throughput 更快者（methodology「竞对公平性」：
-// 相对列按最快竞对形态解读，避免拿朴素 Twig 作分母显得偏高）；所选
-// 引擎集合不含 Twig 变体时退化为集合内吞吐最高者（第四轮冒烟咬出：
-// --engines=ZPTE,Blade 时旧逻辑对 $summary['Twig'] 取 null 下标）
+// 相对基准：两 Twig 变体**同时在场时取吞吐更快者**（methodology：相对列按
+// 最快竞对形态解读）。此前 rewrite 按候选顺序取首个在场者——Twig 更快时
+// 仍标 Twig-reused（v1.20.3 批次咬出）。集合内无 Twig 变体时退化为集合
+// 内吞吐最高者。
 $relBase = null;
+$best = -1.0;
 foreach (array('Twig-reused', 'Twig') as $cand) {
-    if (isset($summary[$cand])) {
+    if (isset($summary[$cand]) && (float) $summary[$cand]['throughput_median'] > $best) {
+        $best = (float) $summary[$cand]['throughput_median'];
         $relBase = $cand;
-        break;
     }
 }
-if ($relBase === null) {
+if ($relBase !== null) {
+    echo "\n（吞吐单位：渲染/s；相对 Twig 最快形态「{$relBase}」：";
+} else {
     foreach ($summary as $name => $s) {
         if ($relBase === null || $s['throughput_median'] > $summary[$relBase]['throughput_median']) {
             $relBase = $name;
         }
     }
     echo "\n（吞吐单位：渲染/s；相对集合内最快「{$relBase}」：";
-} else {
-    echo "\n（吞吐单位：渲染/s；相对 Twig 最快形态「{$relBase}」：";
 }
 echo implode(', ', array_map(
     static fn ($name, $s) => $name . ' ' . round($s['throughput_median'] / max(1, $summary[$relBase]['throughput_median']), 2) . '×',

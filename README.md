@@ -44,7 +44,8 @@ its own output is not a benchmark.
 
 ## Results
 
-Latest (v1.20.0 release-grade): [results/2026-12-09-macos-php8.6-v1.20.0.md](results/2026-12-09-macos-php8.6-v1.20.0.md)
+Latest (v1.20.3 release-grade): [results/2026-12-11-macos-php8.6-v1.20.3.md](results/2026-12-11-macos-php8.6-v1.20.3.md)
+Previous release (v1.20.0): [results/2026-12-09-macos-php8.6-v1.20.0.md](results/2026-12-09-macos-php8.6-v1.20.0.md)
 Previous matrix (v1.19.0 era): [results/2026-12-06-macos-php8.6.md](results/2026-12-06-macos-php8.6.md)
 Large-file supplement (1000KB headline + concurrency):
 [results/2026-12-09-macos-php8.6-largefile.md](results/2026-12-09-macos-php8.6-largefile.md)
@@ -283,7 +284,8 @@ md5）。只校验自己输出的基准不叫基准。
 
 ## 结果
 
-最新（v1.20.0 发布级）：[results 中文版](results/2026-12-09-macos-php8.6-v1.20.0.zh-CN.md)
+最新（v1.20.3 发布级）：[results 中文版](results/2026-12-11-macos-php8.6-v1.20.3.zh-CN.md)
+上一发布（v1.20.0）：[results 中文版](results/2026-12-09-macos-php8.6-v1.20.0.zh-CN.md)
 历史矩阵（v1.19.0 口径）：[results 中文版](results/2026-12-06-macos-php8.6.zh-CN.md)
 大文件补充快照（1000KB headline + 并发）：[results 中文版](results/2026-12-09-macos-php8.6-largefile.zh-CN.md)
 （macOS Apple Silicon、PHP 8.6.0、环境矩阵 CLI/FPM × opcache 关/开-prot0/开-prot2、2026-12-06）

@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "zandy/php-template-engine",
-            "version": "v1.20.0",
+            "version": "v1.20.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Zandy/php-template-engine.git",
-                "reference": "d343e5574f80d1fd241d8b7c2a7d71be17535187"
+                "reference": "d2b5795b1dfd18a7f526820afd9ebd72cf739c7f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Zandy/php-template-engine/zipball/d343e5574f80d1fd241d8b7c2a7d71be17535187",
-                "reference": "d343e5574f80d1fd241d8b7c2a7d71be17535187",
+                "url": "https://api.github.com/repos/Zandy/php-template-engine/zipball/d2b5795b1dfd18a7f526820afd9ebd72cf739c7f",
+                "reference": "d2b5795b1dfd18a7f526820afd9ebd72cf739c7f",
                 "shasum": ""
             },
             "require": {
@@ -58,8 +58,8 @@
                 "issues": "https://github.com/Zandy/php-template-engine/issues",
                 "source": "https://github.com/Zandy/php-template-engine"
             },
-            "time": "2026-12-09T08:32:35+00:00",
-            "published-time": "2026-12-09T08:59:34+00:00"
+            "time": "2026-12-11T11:28:22+00:00",
+            "published-time": "2026-12-11T14:23:38+00:00"
         }
     ],
     "packages-dev": [
@@ -1412,16 +1412,16 @@
         },
         {
             "name": "symfony/finder",
-            "version": "v8.2.0",
+            "version": "v8.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/finder.git",
-                "reference": "79610bbc37de349047f9a85676f6aa5ce4308e51"
+                "reference": "64c71d5d090e84ff23ee67fa64fc980be3491097"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/finder/zipball/79610bbc37de349047f9a85676f6aa5ce4308e51",
-                "reference": "79610bbc37de349047f9a85676f6aa5ce4308e51",
+                "url": "https://api.github.com/repos/symfony/finder/zipball/64c71d5d090e84ff23ee67fa64fc980be3491097",
+                "reference": "64c71d5d090e84ff23ee67fa64fc980be3491097",
                 "shasum": ""
             },
             "require": {
@@ -1456,7 +1456,7 @@
             "description": "Finds files and directories via an intuitive fluent interface",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/finder/tree/v8.2.0"
+                "source": "https://github.com/symfony/finder/tree/v8.2.1"
             },
             "funding": [
                 {
@@ -1476,8 +1476,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-27T14:09:33+00:00",
-            "published-time": "2026-11-28T12:12:27+00:00"
+            "time": "2026-12-09T22:47:44+00:00",
+            "published-time": "2026-12-10T12:17:45+00:00"
         },
         {
             "name": "symfony/polyfill-ctype",
@@ -1978,16 +1978,16 @@
         },
         {
             "name": "symfony/translation",
-            "version": "v8.2.0",
+            "version": "v8.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/translation.git",
-                "reference": "264c617ec5632d333b0802fa17c3736ecce72125"
+                "reference": "cb75d64cca8c101fe7e2982ee2af8bb5e33b16a1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/translation/zipball/264c617ec5632d333b0802fa17c3736ecce72125",
-                "reference": "264c617ec5632d333b0802fa17c3736ecce72125",
+                "url": "https://api.github.com/repos/symfony/translation/zipball/cb75d64cca8c101fe7e2982ee2af8bb5e33b16a1",
+                "reference": "cb75d64cca8c101fe7e2982ee2af8bb5e33b16a1",
                 "shasum": ""
             },
             "require": {
@@ -2053,7 +2053,7 @@
             "description": "Provides tools to internationalize your application",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/translation/tree/v8.2.0"
+                "source": "https://github.com/symfony/translation/tree/v8.2.1"
             },
             "funding": [
                 {
@@ -2073,8 +2073,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-26T07:35:06+00:00",
-            "published-time": "2026-11-28T12:11:43+00:00"
+            "time": "2026-12-10T11:05:09+00:00",
+            "published-time": "2026-12-10T12:18:06+00:00"
         },
         {
             "name": "symfony/translation-contracts",
