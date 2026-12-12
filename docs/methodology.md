@@ -110,6 +110,16 @@ simulating an FPM worker pool. Aggregation semantics:
   throughput by roughly N×; if they do not, the fan-out is fictional
   (this exact failure occurred and is documented in
   docs/lessons.md Lesson 8).
+- **Load sensitivity (empirical, 2026-12-11/12)**: short renders are
+  fragile under desktop load, long renders are robust. With the desktop
+  actively used (Chrome/remote desktop, load 5–13), 100KB concurrency
+  (P50 ~70–100µs) swung heavily — ZPTE 67–78K renders/s across runs,
+  single rounds collapsing to 40K — while 1000KB (P50 ~500–700µs) held
+  8.7–9.4K across load 2–13 (within a few percent). Practical rules:
+  short-render concurrency numbers require an idle machine; ≥500µs-P50
+  workloads tolerate desktop load; and if a round's **min collapses to
+  well under the median** (e.g. 44K vs 67K), treat that run as
+  contaminated rather than reporting its median.
 
 ## Environment Matrix
 
